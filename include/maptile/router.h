@@ -19,7 +19,9 @@ struct RoutePoint {
 /// Why a route was or was not found
 enum class RouteStatus {
     Found,
-    NoData, // no routing tile under the start or the end
+    NoData, // no routing tile under the start or the end: the area has no road data
+    TileUnavailable, // a routing tile is there but could not be read (cut short, damaged, or the system refused)
+    OutOfRange, // the start or the end is outside the grid of tiles the router addresses
     NoNodeNearStart, // the nearest road node is further than the snap limit
     NoNodeNearEnd,
     NotConnected, // the search ran out of roads

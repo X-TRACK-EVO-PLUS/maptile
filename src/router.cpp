@@ -294,10 +294,20 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
     _graph->lonLatToTile(from.lon, from.lat, startTX, startTY);
     _graph->lonLatToTile(to.lon, to.lat, endTX, endTY);
 
-    TileBlock* startBlock = _graph->getTile(startTX, startTY);
-    TileBlock* endBlock = _graph->getTile(endTX, endTY);
+    // Tile coordinates are stored in 16 bits
+    if (startTX < 0 || startTY < 0 || endTX < 0 || endTY < 0 || startTX > 0xFFFF || startTY > 0xFFFF
+        || endTX > 0xFFFF || endTY > 0xFFFF) {
+        result.status = RouteStatus::OutOfRange;
+        return result;
+    }
+
+    TileLoadStatus startLoad, endLoad;
+    TileBlock* startBlock = _graph->getTile(startTX, startTY, &startLoad);
+    TileBlock* endBlock = _graph->getTile(endTX, endTY, &endLoad);
     if (!startBlock || !endBlock) {
-        result.status = RouteStatus::NoData;
+        // a tile that could not be read matters more than one that is not there
+        const bool unreadable = (!startBlock && startLoad != TileLoadStatus::Absent) || (!endBlock && endLoad != TileLoadStatus::Absent);
+        result.status = unreadable ? RouteStatus::TileUnavailable : RouteStatus::NoData;
         return result;
     }
     int32_t fromLon = (int32_t)(from.lon * 1e7);
@@ -326,12 +336,6 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
             result.status = RouteStatus::NoNodeNearEnd;
             return result;
         }
-    }
-    // Tile coordinates are stored in 16 bits
-    if (startTX < 0 || startTY < 0 || endTX < 0 || endTY < 0 || startTX > 0xFFFF || startTY > 0xFFFF
-        || endTX > 0xFFFF || endTY > 0xFFFF) {
-        result.status = RouteStatus::NoData;
-        return result;
     }
     const NodeKey startKey = { (uint16_t)startTX, (uint16_t)startTY, startNode };
     const NodeKey endKey = { (uint16_t)endTX, (uint16_t)endTY, endNode };

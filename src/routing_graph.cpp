@@ -3,6 +3,7 @@
  */
 #include "maptile/routing_graph.h"
 #include "maptile/camera.h"
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -45,37 +46,52 @@ void RoutingGraph::lonLatToTile(double lon, double lat, int& tileX, int& tileY)
     tileY = (int)std::floor(w.y * n);
 }
 
-TileBlock* RoutingGraph::getTile(int tileX, int tileY)
+TileBlock* RoutingGraph::getTile(int tileX, int tileY, TileLoadStatus* status)
 {
+    TileLoadStatus local = TileLoadStatus::Ok;
+    TileLoadStatus& st = status ? *status : local;
+    st = TileLoadStatus::Ok;
     TileKey key = { tileX, tileY };
     auto it = _cache.find(key);
     if (it != _cache.end()) {
         it->second->lruAge = ++_ageCounter;
         return it->second;
     }
-    return loadTile(tileX, tileY);
+    return loadTile(tileX, tileY, st);
 }
-
-TileBlock* RoutingGraph::loadTile(int tileX, int tileY)
+TileBlock* RoutingGraph::loadTile(int tileX, int tileY, TileLoadStatus& status)
 {
     char path[512];
     snprintf(path, sizeof(path), _pathFormat.c_str(), _zoom, tileX, tileY);
-
     FILE* f = fopen(path, "rb");
-    if (!f)
+    if (!f) {
+        const int err = errno;
+        // no file is normal (no road data there); anything else is the system refusing
+        if (err == ENOENT || err == ENOTDIR) {
+            status = TileLoadStatus::Absent;
+        } else {
+            status = TileLoadStatus::IoError;
+            fprintf(stderr, "maptile: routing tile %s: cannot open: %s\n", path, strerror(err));
+        }
         return nullptr;
-
+    }
+    // A read that came up short: the file is cut off, or the system failed the read
+    auto shortRead = [&](const char* what) {
+        status = ferror(f) ? TileLoadStatus::IoError : TileLoadStatus::Corrupt;
+        fprintf(stderr, "maptile: routing tile %s: %s: %s\n", path, what, ferror(f) ? strerror(errno) : "the file is cut short");
+        fclose(f);
+    };
     RngHeader hdr;
     if (fread(&hdr, sizeof(hdr), 1, f) != 1) {
-        fclose(f);
+        shortRead("header");
         return nullptr;
     }
-
     if (memcmp(hdr.magic, "RNG1", 4) != 0) {
+        status = TileLoadStatus::Corrupt;
+        fprintf(stderr, "maptile: routing tile %s: not a routing tile (bad magic)\n", path);
         fclose(f);
         return nullptr;
     }
-
     // Seek past header (in case headerSize > sizeof(RngHeader))
     fseek(f, hdr.headerSize, SEEK_SET);
 
@@ -89,8 +105,8 @@ TileBlock* RoutingGraph::loadTile(int tileX, int tileY)
     block->nodes.resize(hdr.nodeCount);
     if (hdr.nodeCount > 0) {
         if (fread(block->nodes.data(), sizeof(RngNode), hdr.nodeCount, f) != hdr.nodeCount) {
-            fclose(f);
-            delete block; // a truncated file
+            shortRead("nodes");
+            delete block;
             return nullptr;
         }
     }
@@ -99,8 +115,8 @@ TileBlock* RoutingGraph::loadTile(int tileX, int tileY)
     block->edges.resize(hdr.edgeCount);
     if (hdr.edgeCount > 0) {
         if (fread(block->edges.data(), sizeof(RngEdge), hdr.edgeCount, f) != hdr.edgeCount) {
-            fclose(f);
-            delete block; // a truncated file
+            shortRead("edges");
+            delete block;
             return nullptr;
         }
     }
@@ -109,8 +125,8 @@ TileBlock* RoutingGraph::loadTile(int tileX, int tileY)
     block->borders.resize(hdr.borderCount);
     if (hdr.borderCount > 0) {
         if (fread(block->borders.data(), sizeof(RngBorderNode), hdr.borderCount, f) != hdr.borderCount) {
-            fclose(f);
-            delete block; // a truncated file
+            shortRead("borders");
+            delete block;
             return nullptr;
         }
     }

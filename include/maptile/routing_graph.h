@@ -87,6 +87,14 @@ struct TileKeyHash {
     }
 };
 
+/// Why a tile could not be had (see RoutingGraph::getTile)
+enum class TileLoadStatus {
+    Ok,
+    Absent, // there is no file: the area has no road data (normal)
+    Corrupt, // the file is there but is not a routing tile, or is cut short
+    IoError, // the file could not be opened or read (the system said no)
+};
+
 /**
  * Routing graph with LRU tile cache.
  */
@@ -101,8 +109,9 @@ public:
      *  recently used are dropped first, but the two most recent are always kept. */
     void setCacheBytes(size_t bytes);
 
-    /** Get or load a tile block. Returns nullptr if file not found. */
-    TileBlock* getTile(int tileX, int tileY);
+    /** Get or load a tile block. Returns nullptr when there is none; `status` (if given) says why. A tile that could
+     *  not be loaded is not remembered: the next call tries the file again. */
+    TileBlock* getTile(int tileX, int tileY, TileLoadStatus* status = nullptr);
 
     /** Find the nearest node in a tile to given lon/lat (1e7). With needEdges only the nodes that have a rideable edge leaving them count:
      *  a tile also holds copies of the nodes just across its border, reached by an edge and a border entry, and a route that
@@ -115,7 +124,7 @@ public:
     int getZoom() const { return _zoom; }
 
 private:
-    TileBlock* loadTile(int tileX, int tileY);
+    TileBlock* loadTile(int tileX, int tileY, TileLoadStatus& status);
     void evictIfNeeded(size_t incoming);
 
     std::string _pathFormat;

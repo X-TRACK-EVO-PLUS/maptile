@@ -54,6 +54,7 @@ TEST_CASE("Router::findRoute with real data")
 
         RouteResult result = router.findRoute(from, to);
         CHECK(result.found == false);
+        CHECK(result.status == RouteStatus::NoData); // no tile there at all
         CHECK(result.path.empty());
     }
 
@@ -277,3 +278,144 @@ TEST_CASE("Router stops with TooLong when the table fills up during the search")
     CHECK(r.iterations > 1000);
     CHECK(r.path.empty());
 }
+
+// --- Why a tile could not be had ---
+
+#ifndef _WIN32
+#include "maptile/routing_graph.h"
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+std::string readFile(const std::string& path)
+{
+    std::string s;
+    if (FILE* f = fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0)
+            s.append(buf, n);
+        fclose(f);
+    }
+    return s;
+}
+
+// A routing directory of its own, where the tile under the test point can be made absent, damaged or unreadable
+struct TileFixture {
+    std::string dir, pattern, file;
+    int tx = 0, ty = 0;
+    std::string good;
+
+    TileFixture()
+    {
+        const char* base = getenv("TMPDIR");
+        std::string t = std::string(base ? base : "/tmp") + "/maptile-tiles-XXXXXX";
+        std::vector<char> buf(t.begin(), t.end());
+        buf.push_back(0);
+        REQUIRE(mkdtemp(buf.data()) != nullptr);
+        dir = buf.data();
+        pattern = dir + "/%d/%d/%d.rng";
+        RoutingGraph g;
+        g.lonLatToTile(116.40, 39.90, tx, ty);
+        char path[512];
+        snprintf(path, sizeof path, ROUTING_PATH, 10, tx, ty);
+        good = readFile(path);
+        REQUIRE(good.size() > 200);
+        mkdir((dir + "/10").c_str(), 0755);
+        mkdir((dir + "/10/" + std::to_string(tx)).c_str(), 0755);
+        file = dir + "/10/" + std::to_string(tx) + "/" + std::to_string(ty) + ".rng";
+    }
+    ~TileFixture()
+    {
+        clear();
+        rmdir((dir + "/10/" + std::to_string(tx)).c_str());
+        rmdir((dir + "/10").c_str());
+        rmdir(dir.c_str());
+    }
+    void clear()
+    {
+        unlink(file.c_str());
+        rmdir(file.c_str()); // when it was made a directory
+    }
+    void put(const std::string& bytes)
+    {
+        clear();
+        FILE* f = fopen(file.c_str(), "wb");
+        REQUIRE(f != nullptr);
+        fwrite(bytes.data(), 1, bytes.size(), f);
+        fclose(f);
+    }
+    TileLoadStatus load()
+    {
+        RoutingGraph g;
+        g.setDataPath(pattern.c_str());
+        TileLoadStatus st = TileLoadStatus::Ok;
+        TileBlock* b = g.getTile(tx, ty, &st);
+        CHECK((b != nullptr) == (st == TileLoadStatus::Ok));
+        return st;
+    }
+    RouteStatus route()
+    {
+        Router r;
+        r.setDataPath(pattern.c_str());
+        return r.findRoute({ 116.395, 39.895 }, { 116.405, 39.905 }).status;
+    }
+};
+} // namespace
+
+TEST_CASE("a routing tile that is not there is told from one that cannot be read")
+{
+    TileFixture t;
+    SUBCASE("no file: the area has no road data")
+    {
+        CHECK(t.load() == TileLoadStatus::Absent);
+        CHECK(t.route() == RouteStatus::NoData);
+    }
+    SUBCASE("a file that is not a routing tile")
+    {
+        t.put(std::string(256, 'x'));
+        CHECK(t.load() == TileLoadStatus::Corrupt);
+        CHECK(t.route() == RouteStatus::TileUnavailable);
+    }
+    SUBCASE("a file cut short")
+    {
+        t.put(t.good.substr(0, t.good.size() / 2));
+        CHECK(t.load() == TileLoadStatus::Corrupt);
+        CHECK(t.route() == RouteStatus::TileUnavailable);
+    }
+    SUBCASE("a file with less than a header")
+    {
+        t.put("RNG1");
+        CHECK(t.load() == TileLoadStatus::Corrupt);
+        CHECK(t.route() == RouteStatus::TileUnavailable);
+    }
+    SUBCASE("a file the system cannot read")
+    {
+        REQUIRE(mkdir(t.file.c_str(), 0755) == 0); // opens, but reading it fails
+        CHECK(t.load() == TileLoadStatus::IoError);
+        CHECK(t.route() == RouteStatus::TileUnavailable);
+    }
+    SUBCASE("a failure is not remembered: the file read well the next time")
+    {
+        Router r;
+        r.setDataPath(t.pattern.c_str());
+        const RoutePoint a = { 116.395, 39.895 }, b = { 116.405, 39.905 };
+        t.put(std::string(256, 'x'));
+        CHECK(r.findRoute(a, b).status == RouteStatus::TileUnavailable);
+        t.put(t.good);
+        CHECK(r.findRoute(a, b).status != RouteStatus::TileUnavailable);
+        CHECK(r.findRoute(a, b).status != RouteStatus::NoData);
+    }
+}
+
+TEST_CASE("a point outside the grid of tiles is out of range, not without data")
+{
+    Router router;
+    router.setDataPath(ROUTING_PATH);
+    RouteResult r = router.findRoute({ -200.0, 10.0 }, { 116.4, 39.9 });
+    CHECK(r.found == false);
+    CHECK(r.status == RouteStatus::OutOfRange);
+}
+#endif

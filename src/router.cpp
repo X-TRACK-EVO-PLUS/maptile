@@ -384,8 +384,9 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
     int iterations = 0;
     bool outOfMemory = false;
     bool cancelled = false;
+    bool tileFailed = false; // a tile that is there could not be read: the search cannot go on
     const int MAX_ITERATIONS = _maxIterations;
-    while (!openSet.empty() && iterations < MAX_ITERATIONS && !outOfMemory) {
+    while (!openSet.empty() && iterations < MAX_ITERATIONS && !outOfMemory && !tileFailed) {
         iterations++;
         if (_cancelCheck && (iterations & 1023) == 0 && _cancelCheck(_cancelContext)) {
             cancelled = true;
@@ -405,9 +406,14 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
         states.at(cur.record).parent |= CLOSED_BIT;
         const float curG = states.at(cur.record).g;
 
-        TileBlock* block = _graph->getTile(curKey.tileX, curKey.tileY);
-        if (!block)
+        TileLoadStatus load;
+        TileBlock* block = _graph->getTile(curKey.tileX, curKey.tileY, &load);
+        if (!block) {
+            // a tile that is not there is the edge of the data; one that could not be read is an error
+            if (load != TileLoadStatus::Absent)
+                tileFailed = true;
             continue;
+        }
 
         const RngNode& node = block->nodes[curKey.local];
 
@@ -440,9 +446,14 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
                 int remoteTY = border.remoteTileY;
                 if (remoteTX < 0 || remoteTY < 0 || remoteTX > 0xFFFF || remoteTY > 0xFFFF)
                     continue;
-                TileBlock* remoteBlock = _graph->getTile(remoteTX, remoteTY);
-                if (!remoteBlock)
+                TileBlock* remoteBlock = _graph->getTile(remoteTX, remoteTY, &load);
+                if (!remoteBlock) {
+                    if (load != TileLoadStatus::Absent) {
+                        tileFailed = true;
+                        break;
+                    }
                     continue;
+                }
 
                 uint32_t remoteNode = _graph->findNearestNode(
                     remoteBlock, border.remoteLon, border.remoteLat);
@@ -461,6 +472,10 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
     }
 
     result.iterations = iterations;
+    if (tileFailed) {
+        result.status = RouteStatus::TileUnavailable;
+        return result;
+    }
     if (cancelled) {
         result.status = RouteStatus::Cancelled;
         return result;
@@ -483,9 +498,18 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
 
     // Convert to lon/lat
     for (const auto& k : pathKeys) {
-        TileBlock* block = _graph->getTile(k.tileX, k.tileY);
-        if (!block)
+        TileLoadStatus load;
+        TileBlock* block = _graph->getTile(k.tileX, k.tileY, &load);
+        if (!block) {
+            if (load != TileLoadStatus::Absent) {
+                result.found = false;
+                result.distance_m = 0;
+                result.path.clear();
+                result.status = RouteStatus::TileUnavailable;
+                return result;
+            }
             continue;
+        }
         const RngNode& n = block->nodes[k.local];
         result.path.push_back({ n.lon * 1e-7, n.lat * 1e-7 });
     }

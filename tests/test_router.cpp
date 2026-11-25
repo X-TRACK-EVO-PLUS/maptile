@@ -363,6 +363,48 @@ struct TileFixture {
         return r.findRoute({ 116.395, 39.895 }, { 116.405, 39.905 }).status;
     }
 };
+// The four test tiles in a directory of their own, so that one of them can be spoiled
+struct FourTiles {
+    std::string dir, pattern;
+
+    FourTiles()
+    {
+        const char* base = getenv("TMPDIR");
+        std::string t = std::string(base ? base : "/tmp") + "/maptile-four-XXXXXX";
+        std::vector<char> buf(t.begin(), t.end());
+        buf.push_back(0);
+        REQUIRE(mkdtemp(buf.data()) != nullptr);
+        dir = buf.data();
+        pattern = dir + "/%d/%d/%d.rng";
+        mkdir((dir + "/10").c_str(), 0755);
+        for (int x : { 842, 843 }) {
+            mkdir((dir + "/10/" + std::to_string(x)).c_str(), 0755);
+            for (int y : { 387, 388 }) {
+                char src[512];
+                snprintf(src, sizeof src, ROUTING_PATH, 10, x, y);
+                put(x, y, readFile(src));
+            }
+        }
+    }
+    ~FourTiles()
+    {
+        for (int x : { 842, 843 }) {
+            for (int y : { 387, 388 })
+                unlink(path(x, y).c_str());
+            rmdir((dir + "/10/" + std::to_string(x)).c_str());
+        }
+        rmdir((dir + "/10").c_str());
+        rmdir(dir.c_str());
+    }
+    std::string path(int x, int y) const { return dir + "/10/" + std::to_string(x) + "/" + std::to_string(y) + ".rng"; }
+    void put(int x, int y, const std::string& bytes)
+    {
+        FILE* f = fopen(path(x, y).c_str(), "wb");
+        REQUIRE(f != nullptr);
+        fwrite(bytes.data(), 1, bytes.size(), f);
+        fclose(f);
+    }
+};
 } // namespace
 
 TEST_CASE("a routing tile that is not there is told from one that cannot be read")
@@ -407,6 +449,39 @@ TEST_CASE("a routing tile that is not there is told from one that cannot be read
         t.put(t.good);
         CHECK(r.findRoute(a, b).status != RouteStatus::TileUnavailable);
         CHECK(r.findRoute(a, b).status != RouteStatus::NoData);
+    }
+}
+
+TEST_CASE("a tile that cannot be read half way through a search ends it as TileUnavailable")
+{
+    // from tile 842/388 to tile 843/387: the way leads through 842/387 or 843/388, which are not under the two points
+    const RoutePoint from = { 116.35, 39.85 }, to = { 116.42, 39.92 };
+    FourTiles t;
+    Router r;
+    r.setDataPath(t.pattern.c_str());
+    RouteResult whole = r.findRoute(from, to);
+    REQUIRE(whole.status == RouteStatus::Found);
+    SUBCASE("the other two tiles are damaged")
+    {
+        t.put(842, 387, std::string(256, 'x'));
+        t.put(843, 388, std::string(256, 'x'));
+        Router damaged;
+        damaged.setDataPath(t.pattern.c_str());
+        RouteResult d = damaged.findRoute(from, to);
+        CHECK_FALSE(d.found);
+        CHECK(d.status == RouteStatus::TileUnavailable);
+        CHECK(d.path.empty());
+        CHECK(d.iterations > 0); // it did start
+    }
+    SUBCASE("the other two tiles are not there: the search carries on and ends as before")
+    {
+        unlink(t.path(842, 387).c_str());
+        unlink(t.path(843, 388).c_str());
+        Router missing;
+        missing.setDataPath(t.pattern.c_str());
+        RouteResult m = missing.findRoute(from, to);
+        CHECK(m.status != RouteStatus::TileUnavailable);
+        CHECK(m.status != RouteStatus::NoData);
     }
 }
 

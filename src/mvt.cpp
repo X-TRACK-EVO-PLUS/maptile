@@ -41,7 +41,7 @@ namespace {
          * `value` for varints and fixed-width ones. */
         bool field(uint32_t& num, uint32_t& wire, uint64_t& value, Reader& payload)
         {
-            uint64_t key;
+            uint64_t key = 0;
             if (!varint(key))
                 return false;
             num = uint32_t(key >> 3);
@@ -56,7 +56,7 @@ namespace {
                 p += 8;
                 return true;
             case 2: {
-                uint64_t n;
+                uint64_t n = 0;
                 return varint(n) && bytes(n, payload);
             }
             case 5: {
@@ -197,8 +197,8 @@ namespace {
 
     bool decodeLayer(Reader r, MvtLayer& layer)
     {
-        uint32_t num, wire;
-        uint64_t v;
+        uint32_t num = 0, wire = 0;
+        uint64_t v = 0;
         Reader payload { nullptr, nullptr };
         std::vector<Reader> featureData;
         while (!r.eof()) {
@@ -252,7 +252,7 @@ namespace {
                     f.type = v >= 1 && v <= 3 ? (MvtFeature::Type)v : MvtFeature::UNKNOWN;
                 } else if (num == 4 && wire == 2) {
                     Reader g = payload;
-                    uint64_t word;
+                    uint64_t word = 0;
                     while (!g.eof()) {
                         if (!g.varint(word))
                             return false;
@@ -322,8 +322,8 @@ size_t MvtTile::memoryBytes() const
 bool decodeMvt(const uint8_t* data, size_t size, MvtTile& out)
 {
     Reader r { data, data + size };
-    uint32_t num, wire;
-    uint64_t v;
+    uint32_t num = 0, wire = 0;
+    uint64_t v = 0;
     Reader payload { nullptr, nullptr };
     while (!r.eof()) {
         if (!r.field(num, wire, v, payload))

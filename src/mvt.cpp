@@ -88,8 +88,8 @@ namespace {
 
     bool decodeValue(Reader r, MvtValue& out)
     {
-        uint32_t num, wire;
-        uint64_t v;
+        uint32_t num = 0, wire = 0;
+        uint64_t v = 0;
         Reader payload { nullptr, nullptr };
         while (!r.eof()) {
             if (!r.field(num, wire, v, payload))

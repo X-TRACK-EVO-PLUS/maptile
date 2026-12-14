@@ -47,6 +47,25 @@ public:
         int bleed;
         bool decodeOnly = false;
 
+        Job()
+            : level(0)
+            , x(0)
+            , y(0)
+            , zoom(0)
+            , bleed(0)
+        {
+        }
+
+        Job(int level_, int x_, int y_, float zoom_, int bleed_, bool decodeOnly_ = false)
+            : level(level_)
+            , x(x_)
+            , y(y_)
+            , zoom(zoom_)
+            , bleed(bleed_)
+            , decodeOnly(decodeOnly_)
+        {
+        }
+
         bool operator==(const Job& o) const
         {
             return level == o.level && x == o.x && y == o.y && zoom == o.zoom && bleed == o.bleed && decodeOnly == o.decodeOnly;

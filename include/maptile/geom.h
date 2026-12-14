@@ -18,13 +18,31 @@ constexpr double RAD_TO_DEG = 180.0 / PI;
 const uint8_t CHANNEL_MAX = 255;
 const uint8_t ALPHA_OPAQUE = CHANNEL_MAX;
 
+/* The structures with default values below have constructors, since a structure with default member initialisers is an aggregate
+ * only from C++14, and `Vec2 { x, y }` is written all over the library and its callers in C++11 too */
 struct Vec2 {
     float x = 0;
     float y = 0;
+    Vec2() = default;
+
+    constexpr Vec2(float x_, float y_)
+        : x(x_)
+        , y(y_)
+    {
+    }
 };
 
 struct Color {
     uint8_t r = 0, g = 0, b = 0, a = ALPHA_OPAQUE;
+    Color() = default;
+
+    constexpr Color(uint8_t r_, uint8_t g_, uint8_t b_, uint8_t a_ = ALPHA_OPAQUE)
+        : r(r_)
+        , g(g_)
+        , b(b_)
+        , a(a_)
+    {
+    }
 
     static Color rgb(uint32_t hex)
     {
@@ -40,6 +58,17 @@ struct Color {
 /* 2D affine transform: x' = a*x + c*y + e, y' = b*x + d*y + f */
 struct Matrix {
     float a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
+    Matrix() = default;
+
+    constexpr Matrix(float a_, float b_, float c_, float d_, float e_, float f_)
+        : a(a_)
+        , b(b_)
+        , c(c_)
+        , d(d_)
+        , e(e_)
+        , f(f_)
+    {
+    }
 
     static Matrix translate(float tx, float ty) { return { 1, 0, 0, 1, tx, ty }; }
 
@@ -75,6 +104,15 @@ struct Matrix {
 
 struct Rect {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    Rect() = default;
+
+    constexpr Rect(float x0_, float y0_, float x1_, float y1_)
+        : x0(x0_)
+        , y0(y0_)
+        , x1(x1_)
+        , y1(y1_)
+    {
+    }
 
     bool intersects(const Rect& o) const { return x0 < o.x1 && o.x0 < x1 && y0 < o.y1 && o.y0 < y1; }
 };

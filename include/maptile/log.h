@@ -74,25 +74,33 @@ void logWrite(LogLevel level, const char* format, ...) MAPTILE_PRINTF_LIKE(2, 3)
 
 } // namespace MapTile
 
+/* A call that is left out of the build still names its arguments: they are used (so there is no warning about a variable that only
+ * the messages read) and the format is checked, and the compiler removes the call, with its format string */
+#define MAPTILE_LOG_OFF(level, ...)                                       \
+    do {                                                                  \
+        if (false)                                                        \
+            ::MapTile::logWrite(::MapTile::LogLevel::level, __VA_ARGS__); \
+    } while (0)
+
 #if MAPTILE_LOG_LEVEL >= 1
 #define MAPTILE_LOGE(...) ::MapTile::logWrite(::MapTile::LogLevel::Error, __VA_ARGS__)
 #else
-#define MAPTILE_LOGE(...) ((void)0)
+#define MAPTILE_LOGE(...) MAPTILE_LOG_OFF(Error, __VA_ARGS__)
 #endif
 #if MAPTILE_LOG_LEVEL >= 2
 #define MAPTILE_LOGW(...) ::MapTile::logWrite(::MapTile::LogLevel::Warn, __VA_ARGS__)
 #else
-#define MAPTILE_LOGW(...) ((void)0)
+#define MAPTILE_LOGW(...) MAPTILE_LOG_OFF(Warn, __VA_ARGS__)
 #endif
 #if MAPTILE_LOG_LEVEL >= 3
 #define MAPTILE_LOGI(...) ::MapTile::logWrite(::MapTile::LogLevel::Info, __VA_ARGS__)
 #else
-#define MAPTILE_LOGI(...) ((void)0)
+#define MAPTILE_LOGI(...) MAPTILE_LOG_OFF(Info, __VA_ARGS__)
 #endif
 #if MAPTILE_LOG_LEVEL >= 4
 #define MAPTILE_LOGD(...) ::MapTile::logWrite(::MapTile::LogLevel::Debug, __VA_ARGS__)
 #else
-#define MAPTILE_LOGD(...) ((void)0)
+#define MAPTILE_LOGD(...) MAPTILE_LOG_OFF(Debug, __VA_ARGS__)
 #endif
 
 #endif // MAPTILE_LOG_H

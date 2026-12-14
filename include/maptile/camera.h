@@ -15,6 +15,13 @@ const double TILE_PIXELS = 256.0;
 struct WorldPos {
     double x = 0.5;
     double y = 0.5;
+    WorldPos() = default;
+
+    constexpr WorldPos(double x_, double y_)
+        : x(x_)
+        , y(y_)
+    {
+    }
 };
 
 WorldPos lonLatToWorld(double lon, double lat);

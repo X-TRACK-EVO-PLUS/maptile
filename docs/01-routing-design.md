@@ -416,6 +416,6 @@ example/
 
 - **坐标系**：WGS84 经纬度（double），与 `MapConv::getCoordinate()` 一致
 - **文件 I/O**：stdio（`fopen/fread`），与 `MBTilesReader` 的 SQLite 直接访问模式一致，不依赖 lv_fs
-- **C++ 标准**：C++14（项目已配置）
+- **C++ 标准**：库按 C++11 写（`MAPTILE_CXX_STANDARD`，缺省 11）；宿主项目用更新的标准也可以
 - **内存分配**：标准 `new/delete`，A* 运行时内存在 `findRoute()` 返回后释放
 - **线程安全**：Router 实例非线程安全，同一实例不可并发调用 `findRoute()`

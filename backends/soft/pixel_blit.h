@@ -25,6 +25,16 @@ struct PixelTarget {
 struct PixelRect {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 
+    PixelRect() = default;
+
+    constexpr PixelRect(int x0_, int y0_, int x1_, int y1_)
+        : x0(x0_)
+        , y0(y0_)
+        , x1(x1_)
+        , y1(y1_)
+    {
+    }
+
     bool empty() const { return x1 <= x0 || y1 <= y0; }
 
     PixelRect intersect(const PixelRect& o) const;

@@ -12,6 +12,8 @@
 #   release   the same, optimised (-O3 -DNDEBUG): some warnings only show once the optimiser has run
 #   sanitize  the same, under AddressSanitizer and UndefinedBehaviorSanitizer
 #   minimal   the same, without zlib and sqlite3 (what a target without them builds)
+#   embedded  the libraries and the tools, built as for a small device: without exceptions and RTTI, no log code (MAPTILE_LOG_LEVEL=0), size
+#             optimised; the tests need exceptions (doctest), so there are none
 #   coverage  the tests built with gcc's counters, and the lines that they run counted by gcovr: tools/check_coverage.py says how many
 #             there must be, in all of the code and in each file; the report is in build/coverage/report/index.html
 #   tools     the Python tools (tests/tools)
@@ -30,7 +32,7 @@ export PATH="$PATH:$HOME/.local/bin"
 
 BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 JOBS="${JOBS:-$(nproc)}"
-ALL_STAGES=(commits format test release sanitize minimal coverage tools)
+ALL_STAGES=(commits format test release sanitize minimal embedded coverage tools)
 STAGES=("$@")
 [[ ${#STAGES[@]} -eq 0 ]] && STAGES=("${ALL_STAGES[@]}")
 
@@ -71,14 +73,14 @@ if wants format; then
     fi
     need format cmake-format "pip install cmake-format==0.6.13"
 fi
-for stage in test release sanitize minimal coverage; do
+for stage in test release sanitize minimal embedded coverage; do
     if wants "$stage"; then
         need "$stage" cmake "sudo apt-get install cmake"
         need "$stage" ninja "sudo apt-get install ninja-build"
         need "$stage" c++ "sudo apt-get install build-essential"
     fi
 done
-for stage in test release sanitize coverage; do
+for stage in test release sanitize embedded coverage; do
     # the tests of the tiles read MBTiles and gzip: without them they only skip
     if wants "$stage" && ! printf '#include <sqlite3.h>\n#include <zlib.h>\n' | c++ -E -x c++ - >/dev/null 2>&1; then
         echo "check.sh: the headers of sqlite3 and zlib are needed for '$stage': sudo apt-get install zlib1g-dev libsqlite3-dev" >&2
@@ -144,6 +146,12 @@ stage_minimal() {
     build_and_test minimal -DMAPTILE_WERROR=ON -DMAPTILE_WITH_ZLIB=OFF -DMAPTILE_WITH_SQLITE=OFF
 }
 
+stage_embedded() {
+    local dir="$BUILD_DIR/embedded"
+    cmake -S "$ROOT" -B "$dir" -G Ninja -DMAPTILE_WERROR=ON -DMAPTILE_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=MinSizeRel \
+        -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti -DMAPTILE_LOG_LEVEL=0" || return 1
+    cmake --build "$dir" --parallel "$JOBS"
+}
 stage_coverage() {
     local dir="$BUILD_DIR/coverage"
     # the counters of an earlier run are not this run's

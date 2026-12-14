@@ -94,6 +94,15 @@ jobs:
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build
       - run: bash tools/check.sh minimal
+  # What a small device builds: no exceptions, no RTTI, no log code, optimised for size
+  build-embedded:
+    name: Build for a small device
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
+      - run: bash tools/check.sh embedded
   test-tools:
     name: Python tools
     runs-on: ubuntu-24.04

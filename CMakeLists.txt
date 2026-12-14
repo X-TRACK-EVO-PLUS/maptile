@@ -4,7 +4,13 @@ project(
   VERSION 0.1.0
   LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 14)
+# The library is written in C++11 (the compiler of a small device is often not
+# newer), and the tests are built in it too, so that a C++14 feature in either
+# is a failed build
+set(MAPTILE_CXX_STANDARD
+    11
+    CACHE STRING "The C++ standard to build with (11, 14, 17, ...)")
+set(CMAKE_CXX_STANDARD ${MAPTILE_CXX_STANDARD})
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 99)
 

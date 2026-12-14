@@ -16,6 +16,14 @@ struct Feature {
     uint32_t type = 0; /* 1 point, 2 line, 3 polygon, 0 none of them */
     std::vector<uint64_t> geometry; /* the words of the command stream */
     std::vector<std::pair<int, int>> tags; /* (index of the key, index of the value) */
+    Feature() = default;
+
+    Feature(uint32_t type_, std::vector<uint64_t> geometry_, std::vector<std::pair<int, int>> tags_)
+        : type(type_)
+        , geometry(std::move(geometry_))
+        , tags(std::move(tags_))
+    {
+    }
 };
 
 struct Layer {

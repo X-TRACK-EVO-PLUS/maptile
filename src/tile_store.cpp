@@ -3,6 +3,8 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "maptile/tile_store.h"
+#include "maptile/config.h"
+#include "maptile/log.h"
 
 namespace MapTile {
 namespace {
@@ -79,7 +81,10 @@ std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded
         _loading.insert(key);
     }
     std::shared_ptr<MvtTile> tile;
+    bool threw = false;
+#if MAPTILE_HAS_EXCEPTIONS
     try {
+#endif
         std::vector<uint8_t> bytes;
         bool got;
         {
@@ -88,13 +93,25 @@ std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded
         }
         if (got) {
             tile = std::make_shared<MvtTile>();
-            if (!decodeMvt(bytes.data(), bytes.size(), *tile) && tile->layers.empty()) {
-                tile.reset();
+            if (!decodeMvt(bytes.data(), bytes.size(), *tile)) {
+                if (tile->layers.empty()) {
+                    MAPTILE_LOGE("tile %d/%d/%d: cannot decode (%u bytes)", z, x, y, (unsigned)bytes.size());
+                    tile.reset();
+                } else {
+                    MAPTILE_LOGW("tile %d/%d/%d: damaged, drawn as far as it reads (%u layers)", z, x, y,
+                        (unsigned)tile->layers.size());
+                }
             }
         }
+#if MAPTILE_HAS_EXCEPTIONS
     } catch (...) {
+        threw = true;
+    }
+#endif
+    if (threw) {
         /* The source or the decoder threw (out of memory, a damaged file). The key must not stay in _loading: the threads that wait
          * for this tile would wait for ever. Nothing is kept for it, so that a later frame asks again; this one has no tile. */
+        MAPTILE_LOGE("tile %d/%d/%d: an exception while loading it", z, x, y);
         std::lock_guard<std::mutex> lock(_mutex);
         _loading.erase(key);
         _loaded.notify_all();

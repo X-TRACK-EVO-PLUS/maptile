@@ -3,7 +3,10 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "svg_canvas.h"
+#include "maptile/log.h"
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 
 namespace MapTile {
 
@@ -27,7 +30,7 @@ namespace {
 
     std::string num(float v)
     {
-        char buf[32];
+        char buf[48]; /* "%.1f" of the largest float is 40 characters and a sign */
         std::snprintf(buf, sizeof buf, "%.1f", v);
         std::string s = buf;
         if (s.size() > 2 && s.compare(s.size() - 2, 2, ".0") == 0)
@@ -167,10 +170,16 @@ void SvgCanvas::endFrame() { _svg += "</svg>\n"; }
 bool SvgCanvas::save(const char* path) const
 {
     FILE* f = std::fopen(path, "wb");
-    if (!f)
+    if (!f) {
+        MAPTILE_LOGE("svg %s: cannot create: %s", path, std::strerror(errno));
         return false;
-    bool ok = std::fwrite(_svg.data(), 1, _svg.size(), f) == _svg.size();
-    return std::fclose(f) == 0 && ok;
+    }
+    const bool written = std::fwrite(_svg.data(), 1, _svg.size(), f) == _svg.size();
+    if (!written)
+        MAPTILE_LOGE("svg %s: write failed: %s", path, std::strerror(errno));
+    const bool closed = std::fclose(f) == 0;
+    if (!closed)
+        MAPTILE_LOGE("svg %s: close failed: %s", path, std::strerror(errno));
+    return written && closed;
 }
-
 } // namespace MapTile

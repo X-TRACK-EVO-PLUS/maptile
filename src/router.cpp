@@ -3,8 +3,10 @@
  * A* routing algorithm implementation.
  */
 #include "maptile/router.h"
+#include "maptile/log.h"
 #include "maptile/routing_graph.h"
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -125,12 +127,16 @@ public:
         release();
 #if defined(__unix__) || defined(__APPLE__)
         void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (p == MAP_FAILED)
+        if (p == MAP_FAILED) {
+            MAPTILE_LOGE("router: cannot map %lu bytes: %s", (unsigned long)bytes, strerror(errno));
             return false;
+        }
 #else
         void* p = calloc(1, bytes);
-        if (!p)
+        if (!p) {
+            MAPTILE_LOGE("router: cannot allocate %lu bytes", (unsigned long)bytes);
             return false;
+        }
 #endif
         _p = p;
         _bytes = bytes;
@@ -142,7 +148,8 @@ public:
         if (!_p)
             return;
 #if defined(__unix__) || defined(__APPLE__)
-        munmap(_p, _bytes);
+        if (munmap(_p, _bytes) != 0)
+            MAPTILE_LOGW("router: cannot unmap %lu bytes: %s", (unsigned long)_bytes, strerror(errno));
 #else
         free(_p);
 #endif
@@ -221,6 +228,8 @@ private:
         size_t slotCount = cap * 2; // load factor at most one half
         size_t bytes = cap * sizeof(NodeRecord) + slotCount * sizeof(uint32_t);
         if ((_maxBytes && bytes > _maxBytes) || cap > (size_t)CLOSED_BIT - 2) {
+            MAPTILE_LOGW("router: the search needs %lu bytes of state, over the limit of %lu", (unsigned long)bytes,
+                (unsigned long)_maxBytes);
             _failed = true;
             return false;
         }

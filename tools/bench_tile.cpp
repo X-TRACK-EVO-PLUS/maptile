@@ -5,6 +5,7 @@
  */
 #include "maptile/renderer.h"
 #include "soft_canvas.h"
+#include "tool_log.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +36,7 @@ struct NullCanvas : Canvas {
 
 int main(int argc, char** argv)
 {
+    toolLogToStderr();
     std::string mb, style, out;
     double lon = 116.3975, lat = 39.9087;
     int level = 16, n = 20, bleed = 2;

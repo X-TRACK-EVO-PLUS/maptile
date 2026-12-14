@@ -11,6 +11,10 @@ namespace MapTile {
 
 namespace {
 
+    /* The suffix of the key of a measured text: "|" and a size (a %g of a double is at most 13 characters), "|" and a weight (an
+     * int is at most 11): a key that is cut short would give the size of one text to another */
+    const size_t KEY_BYTES = 32;
+
     /* A style filter bound to one tile layer: each value of the layer is
      * tested once, so matching a feature is a few array lookups. */
     struct FilterMatcher {
@@ -367,7 +371,7 @@ void MapRenderer::drawLabels(Canvas& canvas, const std::vector<FrameTile>& tiles
             /* the icon, if the canvas has it: it is centred on the point, and the text goes under it. The icon of the style is the
              * default: it is what a feature gets when the canvas has no icon of the name that the feature gives */
             auto measureIcon = [&](const std::string& name) {
-                char ikey[16];
+                char ikey[KEY_BYTES];
                 std::snprintf(ikey, sizeof ikey, "|%g", iconPx);
                 auto ii = measuredIcons.find(name + ikey);
                 if (ii == measuredIcons.end())
@@ -388,7 +392,7 @@ void MapRenderer::drawLabels(Canvas& canvas, const std::vector<FrameTile>& tiles
                 return;
             Vec2 sz { 0, 0 };
             if (!sl.iconOnly) {
-                char key[16];
+                char key[KEY_BYTES];
                 std::snprintf(key, sizeof key, "|%g|%d", ts.size, ts.weight);
                 auto mi = measured.find(text + key);
                 if (mi == measured.end())

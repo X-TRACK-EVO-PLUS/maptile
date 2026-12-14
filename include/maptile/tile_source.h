@@ -12,7 +12,13 @@
 
 struct sqlite3;
 
+/// The largest tile that is read, packed or unpacked. A size beyond it is a damaged file, not a tile, and is refused before
+/// memory is asked for. Define it smaller on a device.
+#ifndef MAPTILE_MAX_TILE_BYTES
+#define MAPTILE_MAX_TILE_BYTES (16u * 1024u * 1024u)
+#endif
 namespace MapTile {
+static const size_t MAX_TILE_BYTES = MAPTILE_MAX_TILE_BYTES;
 
 /* Where vector tiles come from. getTile() returns the raw MVT bytes,
  * already gunzipped. XYZ addressing (y grows southwards). */

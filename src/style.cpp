@@ -4,10 +4,16 @@
  */
 #include "maptile/style.h"
 #include "json.h"
+#include "maptile/log.h"
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 
 namespace MapTile {
+namespace {
+    /// A style file is a few KB; a size beyond this is not one, and is refused before the memory for it is asked
+    const unsigned long MAX_STYLE_BYTES = 1024ul * 1024ul;
+}
 
 float Stops::at(float zoom) const
 {
@@ -137,19 +143,30 @@ bool Style::loadFile(const char* path)
     FILE* f = std::fopen(path, "rb");
     if (!f) {
         _error = std::string("cannot open ") + path;
+        MAPTILE_LOGE("style: %s: %s", _error.c_str(), std::strerror(errno));
         return false;
     }
-    std::fseek(f, 0, SEEK_END);
-    long n = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
-    std::string text(n > 0 ? (size_t)n : 0, '\0');
-    bool ok = n > 0 && std::fread(&text[0], 1, text.size(), f) == text.size();
-    std::fclose(f);
+    long n = -1;
+    if (std::fseek(f, 0, SEEK_END) == 0)
+        n = std::ftell(f);
+    bool ok = n > 0 && (unsigned long)n <= MAX_STYLE_BYTES && std::fseek(f, 0, SEEK_SET) == 0;
+    std::string text;
+    if (ok) {
+        text.resize((size_t)n);
+        ok = std::fread(&text[0], 1, text.size(), f) == text.size();
+    }
+    if (std::fclose(f) != 0)
+        MAPTILE_LOGW("style %s: close failed: %s", path, std::strerror(errno));
     if (!ok) {
         _error = std::string("cannot read ") + path;
+        MAPTILE_LOGE("style: %s (%ld bytes)", _error.c_str(), n);
         return false;
     }
-    return loadString(text);
+    if (!loadString(text)) {
+        MAPTILE_LOGE("style %s: %s", path, _error.c_str());
+        return false;
+    }
+    return true;
 }
 
 bool Style::loadString(const char* text, size_t size)

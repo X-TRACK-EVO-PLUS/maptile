@@ -3,11 +3,14 @@
  */
 #include "maptile/routing_graph.h"
 #include "maptile/camera.h"
+#include "maptile/log.h"
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <new>
 
 using namespace MapTile;
 
@@ -61,10 +64,41 @@ TileBlock* RoutingGraph::getTile(int tileX, int tileY, TileLoadStatus* status)
     return loadTile(tileX, tileY, st);
 }
 
+namespace {
+/// Closes the file on every way out of loadTile()
+struct FileCloser {
+    FILE* f;
+
+    ~FileCloser()
+    {
+        if (f && fclose(f) != 0) {
+            /* the file was only read: what was read is good, so this is not a fault of the tile */
+            MAPTILE_LOGW("routing tile: close failed: %s", strerror(errno));
+        }
+    }
+};
+
+/// The size of the file, or -1; leaves the position at the start
+long fileSize(FILE* f)
+{
+    if (fseek(f, 0, SEEK_END) != 0)
+        return -1;
+    const long n = ftell(f);
+    if (n < 0 || fseek(f, 0, SEEK_SET) != 0)
+        return -1;
+    return n;
+}
+}
+
 TileBlock* RoutingGraph::loadTile(int tileX, int tileY, TileLoadStatus& status)
 {
     char path[512];
-    snprintf(path, sizeof(path), _pathFormat.c_str(), _zoom, tileX, tileY);
+    const int pathLen = snprintf(path, sizeof(path), _pathFormat.c_str(), _zoom, tileX, tileY);
+    if (pathLen < 0 || (size_t)pathLen >= sizeof(path)) {
+        status = TileLoadStatus::IoError;
+        MAPTILE_LOGE("routing tile %d/%d/%d: the path does not fit in %u bytes", _zoom, tileX, tileY, (unsigned)sizeof(path));
+        return nullptr;
+    }
     FILE* f = fopen(path, "rb");
     if (!f) {
         const int err = errno;
@@ -73,74 +107,80 @@ TileBlock* RoutingGraph::loadTile(int tileX, int tileY, TileLoadStatus& status)
             status = TileLoadStatus::Absent;
         } else {
             status = TileLoadStatus::IoError;
-            fprintf(stderr, "maptile: routing tile %s: cannot open: %s\n", path, strerror(err));
+            MAPTILE_LOGE("routing tile %s: cannot open: %s", path, strerror(err));
         }
         return nullptr;
     }
+    FileCloser closer = { f };
     // A read that came up short: the file is cut off, or the system failed the read
     auto shortRead = [&](const char* what) {
         status = ferror(f) ? TileLoadStatus::IoError : TileLoadStatus::Corrupt;
-        fprintf(stderr, "maptile: routing tile %s: %s: %s\n", path, what, ferror(f) ? strerror(errno) : "the file is cut short");
-        fclose(f);
+        MAPTILE_LOGE("routing tile %s: %s: %s", path, what, ferror(f) ? strerror(errno) : "the file is cut short");
     };
+    const long size = fileSize(f);
+    if (size < 0) {
+        status = TileLoadStatus::IoError;
+        MAPTILE_LOGE("routing tile %s: cannot get the size: %s", path, strerror(errno));
+        return nullptr;
+    }
     RngHeader hdr;
     if (fread(&hdr, sizeof(hdr), 1, f) != 1) {
         shortRead("header");
         return nullptr;
     }
-    if (memcmp(hdr.magic, "RNG1", 4) != 0) {
+    if (memcmp(hdr.magic, RNG_MAGIC, sizeof hdr.magic) != 0) {
         status = TileLoadStatus::Corrupt;
-        fprintf(stderr, "maptile: routing tile %s: not a routing tile (bad magic)\n", path);
-        fclose(f);
+        MAPTILE_LOGE("routing tile %s: not a routing tile (bad magic)", path);
+        return nullptr;
+    }
+    // The counts are the file's word: do not allocate for them before the file has that many bytes
+    const uint64_t need = (uint64_t)hdr.headerSize + (uint64_t)hdr.nodeCount * sizeof(RngNode)
+        + (uint64_t)hdr.edgeCount * sizeof(RngEdge) + (uint64_t)hdr.borderCount * sizeof(RngBorderNode);
+    if (hdr.headerSize < sizeof(RngHeader) || need > (uint64_t)size) {
+        status = TileLoadStatus::Corrupt;
+        MAPTILE_LOGE("routing tile %s: the header wants %llu bytes, the file has %ld", path, (unsigned long long)need, size);
         return nullptr;
     }
     // Seek past header (in case headerSize > sizeof(RngHeader))
-    fseek(f, hdr.headerSize, SEEK_SET);
-
-    auto* block = new TileBlock();
+    if (fseek(f, hdr.headerSize, SEEK_SET) != 0) {
+        status = TileLoadStatus::IoError;
+        MAPTILE_LOGE("routing tile %s: cannot seek: %s", path, strerror(errno));
+        return nullptr;
+    }
+    std::unique_ptr<TileBlock> block(new (std::nothrow) TileBlock());
+    if (!block) {
+        status = TileLoadStatus::IoError;
+        MAPTILE_LOGE("routing tile %s: out of memory", path);
+        return nullptr;
+    }
     block->header = hdr;
     block->tileX = tileX;
     block->tileY = tileY;
     block->lruAge = ++_ageCounter;
-
-    // Read nodes
+    // Read nodes, edges and border nodes
     block->nodes.resize(hdr.nodeCount);
-    if (hdr.nodeCount > 0) {
-        if (fread(block->nodes.data(), sizeof(RngNode), hdr.nodeCount, f) != hdr.nodeCount) {
-            shortRead("nodes");
-            delete block;
-            return nullptr;
-        }
+    if (hdr.nodeCount > 0 && fread(block->nodes.data(), sizeof(RngNode), hdr.nodeCount, f) != hdr.nodeCount) {
+        shortRead("nodes");
+        return nullptr;
     }
-
-    // Read edges
     block->edges.resize(hdr.edgeCount);
-    if (hdr.edgeCount > 0) {
-        if (fread(block->edges.data(), sizeof(RngEdge), hdr.edgeCount, f) != hdr.edgeCount) {
-            shortRead("edges");
-            delete block;
-            return nullptr;
-        }
+    if (hdr.edgeCount > 0 && fread(block->edges.data(), sizeof(RngEdge), hdr.edgeCount, f) != hdr.edgeCount) {
+        shortRead("edges");
+        return nullptr;
     }
-
-    // Read border nodes
     block->borders.resize(hdr.borderCount);
-    if (hdr.borderCount > 0) {
-        if (fread(block->borders.data(), sizeof(RngBorderNode), hdr.borderCount, f) != hdr.borderCount) {
-            shortRead("borders");
-            delete block;
-            return nullptr;
-        }
+    if (hdr.borderCount > 0 && fread(block->borders.data(), sizeof(RngBorderNode), hdr.borderCount, f) != hdr.borderCount) {
+        shortRead("borders");
+        return nullptr;
     }
-
-    fclose(f);
     block->bytes = block->nodes.size() * sizeof(RngNode) + block->edges.size() * sizeof(RngEdge)
         + block->borders.size() * sizeof(RngBorderNode);
     evictIfNeeded(block->bytes);
     TileKey key = { tileX, tileY };
-    _cache[key] = block;
     _bytes += block->bytes;
-    return block;
+    TileBlock* result = block.release();
+    _cache[key] = result;
+    return result;
 }
 
 void RoutingGraph::evictIfNeeded(size_t incoming)

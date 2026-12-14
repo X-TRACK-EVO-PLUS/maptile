@@ -13,6 +13,8 @@
 namespace MapTile {
 
 /* On-disk structures (packed, little-endian) */
+/// The first four bytes of a routing tile
+static const char RNG_MAGIC[4] = { 'R', 'N', 'G', '1' };
 
 struct RngHeader {
     char magic[4]; // "RNG1"

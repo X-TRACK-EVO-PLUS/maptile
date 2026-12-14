@@ -8,6 +8,7 @@
  */
 #include "maptile/router.h"
 #include "maptile/routing_graph.h"
+#include "tool_log.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -35,6 +36,7 @@ static double pathLen(const RouteResult& r)
 
 int main(int argc, char** argv)
 {
+    toolLogToStderr();
     if (argc != 4) {
         fprintf(stderr, "usage: route_validate <routingDir> <pairsPerBand> <seed>\n");
         return 2;

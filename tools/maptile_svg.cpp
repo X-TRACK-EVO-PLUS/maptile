@@ -10,6 +10,7 @@
  */
 #include "maptile/renderer.h"
 #include "svg_canvas.h"
+#include "tool_log.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +21,7 @@ using namespace MapTile;
 
 int main(int argc, char** argv)
 {
+    toolLogToStderr();
     std::string mbtiles, pattern, stylePath, out = "map.svg";
     double lat = 39.9225, lon = 116.3895;
     float zoom = 16, bearing = 0, w = 240, h = 320;

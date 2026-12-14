@@ -3,16 +3,25 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "bitmap_pool.h"
+#include "maptile/config.h"
+#include "maptile/log.h"
 #include "soft_canvas.h"
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #if defined(__linux__)
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
 namespace MapTile {
+namespace {
+    const size_t BYTES_PER_PIXEL = 4; // ARGB8888
+    const size_t BITMAP_ALIGN = 64; // a cache line, and what the loops of the rasteriser were written for
+}
+
 bool drawTileBitmap(MapRenderer& renderer, TileBitmap& out)
 {
     out.pixels = MapRenderer::bitmapPixels(out.level, out.zoom);
@@ -20,13 +29,15 @@ bool drawTileBitmap(MapRenderer& renderer, TileBitmap& out)
     if (out.size <= 0 || out.size > SoftCanvas::MAX_WIDTH) {
         return false;
     }
-    const size_t bytes = ((size_t)out.size * (size_t)out.size * 4 + 63) & ~(size_t)63;
-    void* mem = ::aligned_alloc(64, bytes);
+    /* aligned_alloc() wants a size that is a multiple of the alignment */
+    const size_t bytes = ((size_t)out.size * (size_t)out.size * BYTES_PER_PIXEL + BITMAP_ALIGN - 1) & ~(BITMAP_ALIGN - 1);
+    void* mem = ::aligned_alloc(BITMAP_ALIGN, bytes);
     if (!mem) {
+        MAPTILE_LOGE("tile bitmap %d/%d/%d: no memory for %lu bytes", out.level, out.x, out.y, (unsigned long)bytes);
         return false;
     }
     out.data.reset(static_cast<uint32_t*>(mem));
-    SoftCanvas canvas(out.data.get(), out.size, out.size, out.size * 4);
+    SoftCanvas canvas(out.data.get(), out.size, out.size, out.size * (int)BYTES_PER_PIXEL);
     RenderOptions opt;
     opt.labels = false;
     if (!renderer.drawBitmapTile(canvas, out.level, out.x, out.y, out.zoom, out.bleed, opt)) {
@@ -41,7 +52,17 @@ BitmapPool::BitmapPool(TileStore& store, int threads, int nice)
     , _nice(nice)
 {
     for (int i = 0; i < threads; i++) {
+#if MAPTILE_HAS_EXCEPTIONS
+        try {
+            _threads.emplace_back([this] { work(); });
+        } catch (const std::exception& e) {
+            /* the system has no thread to give: go on with those that started (with none, want() draws in the caller) */
+            MAPTILE_LOGE("bitmap pool: thread %d of %d did not start: %s", i + 1, threads, e.what());
+            break;
+        }
+#else
         _threads.emplace_back([this] { work(); });
+#endif
     }
 }
 
@@ -141,8 +162,9 @@ void BitmapPool::work()
 {
 #if defined(__linux__)
     /* the priority of a thread of its own: setpriority() takes the thread's id on Linux */
-    if (_nice > 0) {
-        setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), _nice);
+    if (_nice > 0 && setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), _nice) != 0) {
+        /* the work is done at the normal priority, which is slower for the frame but right */
+        MAPTILE_LOGW("bitmap pool: cannot set the priority %d: %s", _nice, std::strerror(errno));
     }
 #endif
     for (;;) {

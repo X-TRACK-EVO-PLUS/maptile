@@ -105,6 +105,15 @@ python3 tools/fetch_region.py --id beijing --name 北京市区 --bbbike Beijing 
 - 标注的 `weight` 是 100–900，由后端映射到字体，配合可变字体可以连续调节。
 - 颜色 `#rgb` / `#rrggbb` / `#rrggbbaa`，或 `$调色板名`。
 
+## 日志
+库自己不往任何地方写（没有 stderr、printf、文件）。出错时消息交给程序设置的一个函数，没设置就丢掉：
+```cpp
+#include "maptile/log.h"
+static void toUart(MapTile::LogLevel level, const char* message, void*) { uart_printf("maptile %s: %s\n", MapTile::logLevelName(level), message); }
+MapTile::setLogHandler(toUart, nullptr);   // 启动时设，在线程开始之前
+MapTile::setLogLevel(MapTile::LogLevel::Warn); // 缺省就是 Warn
+```
+Error 是让一次调用失败的故障（文件读不了、瓦片解不开、没内存），Warn 是库绕过去的故障（关闭文件失败、路径状态表超过预算），Info 和 Debug 留给查问题。瓦片不在数据里（没有路网的地方）是正常情况，不记。每条消息在栈上格式化，最长 `MAPTILE_LOG_BUFFER`（160）字节；编译时定义 `MAPTILE_LOG_LEVEL`（0 到 4）可以把低于它的调用连同格式串一起从二进制里去掉。命令行工具把消息写到 stderr（`tools/tool_log.h`）。
 ## 构建和测试
 
 ```sh

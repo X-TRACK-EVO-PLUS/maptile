@@ -10,6 +10,11 @@ target_include_directories(maptile_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 if(MAPTILE_WITH_ZLIB AND ZLIB_FOUND)
   target_compile_definitions(maptile_tests PRIVATE MAPTILE_TEST_WITH_ZLIB=1)
 endif()
+# the tests that write an MBTiles file of their own use sqlite3 themselves
+if(MAPTILE_WITH_SQLITE AND SQLite3_FOUND)
+  target_link_libraries(maptile_tests PRIVATE SQLite::SQLite3)
+  target_compile_definitions(maptile_tests PRIVATE MAPTILE_TEST_WITH_SQLITE=1)
+endif()
 # the command-line tools are run by the tests (tests/test_tools.cpp): they are
 # built before the tests, and the tests are told where they are
 get_property(MAPTILE_TOOLS GLOBAL PROPERTY MAPTILE_TOOL_TARGETS)

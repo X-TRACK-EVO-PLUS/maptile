@@ -151,7 +151,7 @@ build/maptile-svg --mbtiles tests/data/beijing-mini.mbtiles --style tests/data/s
     --center 39.9225,116.3895 --zoom 16 --bearing 30 --size 240x320 --out map.svg
 ```
 
-`tests/data/beijing-mini.mbtiles` 是从北京样例裁出的 34 个瓦片（OpenStreetMap 数据，ODbL）。
+`tests/data/beijing-mini.mbtiles` 是从北京样例裁出的 34 个瓦片（OpenStreetMap 数据，ODbL）。`tests/data` 里每个文件的来源和许可，包括由 OpenStreetMap 生成的 `places.pidx` 和 `routing/`，见 `tests/data/NOTICE.md`。
 
 ## 限制
 

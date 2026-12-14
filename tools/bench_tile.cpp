@@ -99,6 +99,10 @@ int main(int argc, char** argv)
         zoom, size, size, first, best, sum / n, r.stats().vertices, r.stats().features, r.stats().drawCalls);
     if (!out.empty()) {
         FILE* f = fopen(out.c_str(), "wb");
+        if (!f) {
+            fprintf(stderr, "cannot write %s\n", out.c_str());
+            return 1;
+        }
         fprintf(f, "P6\n%d %d\n255\n", size, size);
         for (uint32_t p : px) {
             const unsigned char c[3] = { (unsigned char)(p >> 16), (unsigned char)(p >> 8), (unsigned char)p };

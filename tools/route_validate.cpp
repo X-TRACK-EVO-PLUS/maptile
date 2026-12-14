@@ -35,18 +35,32 @@ static double pathLen(const RouteResult& r)
 
 int main(int argc, char** argv)
 {
+    if (argc != 4) {
+        fprintf(stderr, "usage: route_validate <routingDir> <pairsPerBand> <seed>\n");
+        return 2;
+    }
     std::string dir = argv[1];
     int per = atoi(argv[2]);
     int seed = atoi(argv[3]);
+    if (per < 1) {
+        fprintf(stderr, "route_validate: pairsPerBand is a number of one or more\n");
+        return 2;
+    }
     std::string fmt = dir + "/%d/%d/%d.rng";
     std::vector<std::pair<int, int>> tiles;
     std::string z = dir + "/10";
     DIR* d = opendir(z.c_str());
+    if (!d) {
+        fprintf(stderr, "route_validate: cannot open %s\n", z.c_str());
+        return 1;
+    }
     while (dirent* e = readdir(d)) {
         if (e->d_name[0] == '.')
             continue;
         int x = atoi(e->d_name);
         DIR* d2 = opendir((z + "/" + e->d_name).c_str());
+        if (!d2)
+            continue; /* a file among the directories of the columns */
         while (dirent* f = readdir(d2)) {
             if (f->d_name[0] == '.')
                 continue;
@@ -55,6 +69,10 @@ int main(int argc, char** argv)
         closedir(d2);
     }
     closedir(d);
+    if (tiles.empty()) {
+        fprintf(stderr, "route_validate: no routing tiles in %s\n", z.c_str());
+        return 1;
+    }
     std::sort(tiles.begin(), tiles.end());
     RoutingGraph g;
     g.setDataPath(fmt.c_str());

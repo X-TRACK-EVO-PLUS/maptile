@@ -5,6 +5,8 @@ add_executable(
   test_edge_flags.cpp
   test_layered_source.cpp
   test_mvt.cpp
+  mvt_reference.cpp
+  test_mvt_equivalence.cpp
   test_renderer.cpp
   router_reference.cpp
   test_router.cpp

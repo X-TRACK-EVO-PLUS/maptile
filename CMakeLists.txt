@@ -26,6 +26,14 @@ option(MAPTILE_BUILD_SOFT
        "Build the software canvas (no dependencies) and its bench_tile tool" ON)
 option(MAPTILE_BUILD_TESTS "Build the unit tests" ${MAPTILE_TOP_LEVEL})
 option(MAPTILE_WERROR "Treat warnings as errors" OFF)
+option(MAPTILE_SANITIZE
+       "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+if(MAPTILE_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined
+                      -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
 
 add_library(
   maptile STATIC

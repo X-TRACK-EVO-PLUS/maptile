@@ -110,6 +110,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+另有两种 CI 也会跑的配置：`-DCMAKE_BUILD_TYPE=Release -DMAPTILE_WERROR=ON`（优化后才出现的警告，如 maybe-uninitialized），和 `-DMAPTILE_SANITIZE=ON`（AddressSanitizer 加 UndefinedBehaviorSanitizer）。`tests/mvt_reference.cpp` 是解码器改成流式之前的版本，原样留着，`tests/test_mvt_equivalence.cpp` 拿它和现在的解码器逐字段比较，损坏的输入也比。
+
 提交前的格式检查：`tools/install-hooks.sh` 装上 `.githooks/pre-commit`，它用 `.clang-format`（WebKit）检查暂存的 C/C++ 文件，不过的话用 `tools/code_format.sh --staged && git add -u` 改好。CI 跑 `tools/code_format.sh --check`。
 
 依赖：C++14 编译器；zlib、sqlite3 可选（`-DMAPTILE_WITH_ZLIB=OFF` / `-DMAPTILE_WITH_SQLITE=OFF` 关掉）。

@@ -27,6 +27,33 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+  # Optimised: the warnings that need the optimiser to see (maybe-uninitialized) show up here and not in the build above
+  test-release:
+    name: Release build and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMAPTILE_WERROR=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+  test-sanitize:
+    name: AddressSanitizer and UndefinedBehaviorSanitizer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DMAPTILE_WERROR=ON -DMAPTILE_SANITIZE=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
   test-minimal:
     name: Build without zlib and sqlite3
     runs-on: ubuntu-24.04

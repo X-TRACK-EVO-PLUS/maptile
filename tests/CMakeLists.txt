@@ -3,7 +3,13 @@
 file(GLOB MAPTILE_TEST_SOURCES CONFIGURE_DEPENDS *.cpp)
 add_executable(maptile_tests ${MAPTILE_TEST_SOURCES})
 target_link_libraries(maptile_tests PRIVATE maptile_svg maptile_soft)
-target_include_directories(maptile_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# src/ for the tests of what is internal to the library (the JSON reader)
+target_include_directories(maptile_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                                                 ${PROJECT_SOURCE_DIR}/src)
+# the tests that read gzip need to know whether the library can
+if(MAPTILE_WITH_ZLIB AND ZLIB_FOUND)
+  target_compile_definitions(maptile_tests PRIVATE MAPTILE_TEST_WITH_ZLIB=1)
+endif()
 target_compile_options(
   maptile_tests PRIVATE -Wall -Wextra $<$<BOOL:${MAPTILE_WERROR}>:-Werror>)
 add_test(

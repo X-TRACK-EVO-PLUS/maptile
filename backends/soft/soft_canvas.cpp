@@ -33,6 +33,9 @@ namespace {
     }
 } // namespace
 
+/* std::min takes it by reference: in C++14 that needs a definition, which an optimised build gets away without */
+constexpr int SoftCanvas::MAX_WIDTH;
+
 SoftCanvas::SoftCanvas(uint32_t* pixels, int width, int height, int strideBytes)
     : _pixels(pixels)
     , _w(std::min(width, MAX_WIDTH))

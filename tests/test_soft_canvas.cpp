@@ -245,7 +245,7 @@ TEST_CASE("SoftCanvas: a tile of the test data is drawn, with the colours of the
         return;
     }
     MapRenderer r(source, style);
-    const WorldPos w = lonLatToWorld(116.3895, 39.9225);
+    const WorldPos w = lonLatToWorld(FIXTURE_LON, FIXTURE_LAT);
     const int x = (int)(w.x * (1 << 15)), y = (int)(w.y * (1 << 15));
     const int size = 256 + 4;
     Picture p(size, size);
@@ -281,7 +281,7 @@ struct PoolFixture {
 
     std::vector<BitmapPool::Job> jobs(int level, int n, float zoom) const
     {
-        const WorldPos w = lonLatToWorld(116.3895, 39.9225);
+        const WorldPos w = lonLatToWorld(FIXTURE_LON, FIXTURE_LAT);
         const int x = (int)(w.x * (1 << level)), y = (int)(w.y * (1 << level));
         std::vector<BitmapPool::Job> out;
         for (int i = 0; i < n; i++) {
@@ -394,7 +394,7 @@ TEST_CASE("TileStore: threads that want one tile decode it once, and everyone ge
         return;
     }
     TileStore store(fx.source);
-    const WorldPos w = lonLatToWorld(116.3895, 39.9225);
+    const WorldPos w = lonLatToWorld(FIXTURE_LON, FIXTURE_LAT);
     const int x = (int)(w.x * (1 << 14)), y = (int)(w.y * (1 << 14));
     std::atomic<int> decoded { 0 }, have { 0 };
     std::vector<std::thread> threads;
@@ -461,7 +461,7 @@ TEST_CASE("TileStore: find answers from what is kept and reads nothing; decode-o
         return;
     }
     TileStore store(fx.source);
-    const WorldPos w = lonLatToWorld(116.3895, 39.9225);
+    const WorldPos w = lonLatToWorld(FIXTURE_LON, FIXTURE_LAT);
     const int x = (int)(w.x * (1 << 14)), y = (int)(w.y * (1 << 14));
     std::shared_ptr<const MvtTile> tile;
     CHECK_FALSE(store.find(14, x, y, tile));
@@ -472,7 +472,7 @@ TEST_CASE("TileStore: find answers from what is kept and reads nothing; decode-o
     cam.viewW = 240;
     cam.viewH = 240;
     cam.anchor = { 120, 120 };
-    cam.setCenterLonLat(116.3895, 39.9225);
+    cam.setCenterLonLat(FIXTURE_LON, FIXTURE_LAT);
     cam.zoom = 14.5f;
     const std::vector<TileId> wanted = renderer.uncachedTiles(cam);
     REQUIRE_FALSE(wanted.empty());

@@ -23,7 +23,7 @@ struct Fixture {
     Camera camera(float zoom = 16, float bearing = 0) const
     {
         Camera c;
-        c.setCenterLonLat(116.3895, 39.9225);
+        c.setCenterLonLat(FIXTURE_LON, FIXTURE_LAT);
         c.zoom = zoom;
         c.bearing = bearing;
         c.viewW = 240;
@@ -241,7 +241,7 @@ TEST_CASE("MapRenderer: a tile as a bitmap, its size follows the zoom, the label
         return;
     }
     MapRenderer r(fx.source, fx.style);
-    const WorldPos w = lonLatToWorld(116.3895, 39.9225);
+    const WorldPos w = lonLatToWorld(FIXTURE_LON, FIXTURE_LAT);
     CHECK(MapRenderer::bitmapPixels(14, 14) == doctest::Approx(256));
     CHECK(MapRenderer::bitmapPixels(14, 14.5f) == doctest::Approx(256 * 1.41421356f).epsilon(1e-5));
     CHECK(MapRenderer::bitmapPixels(14, 13.5f) == doctest::Approx(256 / 1.41421356f).epsilon(1e-5));

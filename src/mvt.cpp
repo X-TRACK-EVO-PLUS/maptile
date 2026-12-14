@@ -3,6 +3,7 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "maptile/mvt.h"
+#include "maptile/log.h"
 #include <algorithm>
 #include <climits>
 #include <cstdio>
@@ -12,6 +13,15 @@
 namespace MapTile {
 
 namespace {
+    /* Gives back the room that a vector has over what it holds, when that is over an eighth (a copy costs time, and a little room is
+     * not worth it) */
+    template <typename T>
+    void trim(std::vector<T>& v)
+    {
+        if (v.capacity() - v.size() > v.size() / 8)
+            v.shrink_to_fit();
+    }
+
     /* Protocol buffers: a varint is groups of 7 bits, the lowest first, and a byte whose top bit is set is not the last */
     const uint8_t VARINT_PAYLOAD = 0x7f;
     const uint8_t VARINT_MORE = 0x80;
@@ -293,6 +303,7 @@ namespace {
         layer.points.reserve(geometryWords / 2);
         layer.partStart.reserve(featureData.size() + 1);
         GeometryWords geometry;
+        size_t tagsDropped = 0;
         for (Reader fr : featureData) {
             MvtFeature f;
             f.part0 = (uint32_t)layer.partStart.size();
@@ -309,8 +320,12 @@ namespace {
                             return false;
                         if (k >= layer.keys.size() || val >= layer.values.size())
                             return false;
-                        layer.tags.push_back((uint32_t)k);
-                        layer.tags.push_back((uint32_t)val);
+                        if (k > UINT16_MAX || val > UINT16_MAX) {
+                            tagsDropped++;
+                            continue;
+                        }
+                        layer.tags.push_back((uint16_t)k);
+                        layer.tags.push_back((uint16_t)val);
                     }
                 } else if (num == 3 && wire == 0) {
                     f.type = v >= 1 && v <= 3 ? (MvtFeature::Type)v : MvtFeature::UNKNOWN;
@@ -328,6 +343,14 @@ namespace {
             layer.features.push_back(f);
         }
         layer.partStart.push_back((uint32_t)layer.points.size());
+        if (tagsDropped) {
+            MAPTILE_LOGW("mvt layer \"%s\": %u tags name a key or a value beyond the 65536th and are dropped", layer.name.c_str(),
+                (unsigned)tagsDropped);
+        }
+        /* the counts that the arrays were made for are upper bounds; what is left over is memory that a kept tile holds for good */
+        trim(layer.points);
+        trim(layer.partStart);
+        trim(layer.features);
         return true;
     }
 
@@ -371,7 +394,7 @@ size_t MvtTile::memoryBytes() const
     size_t n = sizeof(*this);
     for (const auto& l : layers) {
         n += l.points.capacity() * sizeof(MvtPoint) + l.features.capacity() * sizeof(MvtFeature)
-            + l.partStart.capacity() * 4 + l.tags.capacity() * 4 + l.values.capacity() * sizeof(MvtValue)
+            + l.partStart.capacity() * 4 + l.tags.capacity() * sizeof(uint16_t) + l.values.capacity() * sizeof(MvtValue)
             + l.keys.capacity() * sizeof(std::string);
     }
     return n;

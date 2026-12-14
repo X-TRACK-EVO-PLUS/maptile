@@ -55,7 +55,7 @@ struct MvtLayer {
     std::vector<MvtFeature> features;
     std::vector<MvtPoint> points; /* all parts, back to back */
     std::vector<uint32_t> partStart; /* parts + 1 entries, offsets into points */
-    std::vector<uint32_t> tags; /* key index, value index, ... */
+    std::vector<uint16_t> tags; /* key index, value index, ...; a layer with more than 65536 keys or values loses the tags beyond */
 
     int keyIndex(const char* key) const;
     /* Value index of `keyIdx` on `f`, or -1 */

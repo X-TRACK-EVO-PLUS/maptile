@@ -38,14 +38,34 @@ bool TileStore::find(int z, int x, int y, std::shared_ptr<const MvtTile>& out)
     return true;
 }
 
+void TileStore::trim()
+{
+    while (_lru.size() > 1 && (_cache.size() > _limit || (_byteLimit && _bytes > _byteLimit))) {
+        auto last = _cache.find(_lru.back());
+        _bytes -= last->second.bytes;
+        _cache.erase(last);
+        _lru.pop_back();
+    }
+}
+
 void TileStore::setLimit(size_t tiles)
 {
     std::lock_guard<std::mutex> lock(_mutex);
     _limit = tiles;
-    while (_cache.size() > _limit && _lru.size() > 1) {
-        _cache.erase(_lru.back());
-        _lru.pop_back();
-    }
+    trim();
+}
+
+void TileStore::setByteLimit(size_t bytes)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _byteLimit = bytes;
+    trim();
+}
+
+size_t TileStore::bytes() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _bytes;
 }
 
 void TileStore::clear()
@@ -53,6 +73,7 @@ void TileStore::clear()
     std::lock_guard<std::mutex> lock(_mutex);
     _cache.clear();
     _lru.clear();
+    _bytes = 0;
 }
 
 size_t TileStore::size() const
@@ -125,12 +146,14 @@ std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded
     }
     std::lock_guard<std::mutex> lock(_mutex);
     _lru.push_front(key);
-    _cache[key] = { tile, _lru.begin() };
+    Entry entry;
+    entry.tile = tile;
+    entry.lru = _lru.begin();
+    entry.bytes = tile ? tile->memoryBytes() : 0;
+    _bytes += entry.bytes;
+    _cache[key] = entry;
     _loading.erase(key);
-    while (_cache.size() > _limit && _lru.size() > 1) {
-        _cache.erase(_lru.back());
-        _lru.pop_back();
-    }
+    trim();
     _loaded.notify_all();
     return tile;
 }

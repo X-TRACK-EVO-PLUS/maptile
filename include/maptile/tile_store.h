@@ -30,6 +30,11 @@ public:
      * a thread that must not wait. cached() then get() could find it gone in between, read by another thread. */
     bool find(int z, int x, int y, std::shared_ptr<const MvtTile>& out);
     void setLimit(size_t tiles);
+    /* Also keep the decoded tiles under this many bytes (0, the start, is no limit): a tile is a few tens of KB to a few hundred, so
+     * a count of tiles is no measure of memory. The tiles used last are kept; the one that was just read is always kept. */
+    void setByteLimit(size_t bytes);
+    /* What the kept tiles take (MvtTile::memoryBytes of each) */
+    size_t bytes() const;
     void clear();
     size_t size() const;
 
@@ -41,6 +46,7 @@ private:
     struct Entry {
         std::shared_ptr<const MvtTile> tile; /* null: not available */
         std::list<uint64_t>::iterator lru;
+        size_t bytes = 0;
     };
 
     TileSource& _source;
@@ -49,7 +55,11 @@ private:
     std::map<uint64_t, Entry> _cache;
     std::list<uint64_t> _lru;
     std::set<uint64_t> _loading;
+    /* Drops the tiles used longest ago while there are too many, or they take too much; the one that is newest stays. _mutex is held. */
+    void trim();
     size_t _limit;
+    size_t _byteLimit = 0;
+    size_t _bytes = 0;
     std::mutex _sourceMutex; /* a source is read by one thread at a time */
 };
 } // namespace MapTile

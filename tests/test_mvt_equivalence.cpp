@@ -1,6 +1,7 @@
 #include "maptile/mvt.h"
 #include "maptile/tile_source.h"
 #include "mvt_reference.h"
+#include "pb.h"
 #include "test_common.h"
 #include <cstdint>
 #include <cstdio>
@@ -11,6 +12,9 @@
 #include <vector>
 
 using namespace MapTile;
+using pb::packed;
+using pb::Pb;
+using pb::zigzag;
 
 /*
  * decodeMvt() against the decoder it replaced (tests/mvt_reference.cpp): the same tile, field by field, from real tiles and from
@@ -225,62 +229,6 @@ TEST_CASE("decodeMvt: damage in the geometry and the tags, where the decoder rea
 }
 
 namespace {
-
-/* Just enough protobuf to write the tiles that the fixture does not have */
-struct Pb {
-    std::vector<uint8_t> b;
-
-    Pb& varint(uint64_t v)
-    {
-        while (v >= 0x80) {
-            b.push_back((uint8_t)(v | 0x80));
-            v >>= 7;
-        }
-        b.push_back((uint8_t)v);
-        return *this;
-    }
-
-    Pb& key(uint32_t num, uint32_t wire) { return varint((uint64_t)num << 3 | wire); }
-
-    Pb& number(uint32_t num, uint64_t v) { return key(num, 0).varint(v); }
-
-    Pb& bytes(uint32_t num, const std::vector<uint8_t>& payload)
-    {
-        key(num, 2).varint(payload.size());
-        b.insert(b.end(), payload.begin(), payload.end());
-        return *this;
-    }
-
-    Pb& text(uint32_t num, const std::string& s) { return bytes(num, std::vector<uint8_t>(s.begin(), s.end())); }
-
-    Pb& fixed64(uint32_t num, double d)
-    {
-        key(num, 1);
-        uint8_t raw[8];
-        std::memcpy(raw, &d, 8);
-        b.insert(b.end(), raw, raw + 8);
-        return *this;
-    }
-
-    Pb& fixed32(uint32_t num, float f)
-    {
-        key(num, 5);
-        uint8_t raw[4];
-        std::memcpy(raw, &f, 4);
-        b.insert(b.end(), raw, raw + 4);
-        return *this;
-    }
-};
-
-uint64_t zigzag(int64_t v) { return ((uint64_t)v << 1) ^ (uint64_t)(v < 0 ? -1 : 0); }
-
-std::vector<uint8_t> packed(std::initializer_list<uint64_t> words)
-{
-    Pb p;
-    for (uint64_t w : words)
-        p.varint(w);
-    return p.b;
-}
 
 /* A tile of one layer "t" with the features and values given */
 std::vector<uint8_t> oneLayer(const std::vector<std::vector<uint8_t>>& features, const std::vector<std::vector<uint8_t>>& values)

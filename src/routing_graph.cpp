@@ -38,6 +38,7 @@ void RoutingGraph::setCacheBytes(size_t bytes)
 {
     _maxBytes = bytes;
 }
+
 void RoutingGraph::lonLatToTile(double lon, double lat, int& tileX, int& tileY)
 {
     WorldPos w = lonLatToWorld(lon, lat);
@@ -59,6 +60,7 @@ TileBlock* RoutingGraph::getTile(int tileX, int tileY, TileLoadStatus* status)
     }
     return loadTile(tileX, tileY, st);
 }
+
 TileBlock* RoutingGraph::loadTile(int tileX, int tileY, TileLoadStatus& status)
 {
     char path[512];
@@ -170,6 +172,7 @@ static bool hasRideableEdge(const TileBlock* block, uint32_t node)
     }
     return false;
 }
+
 uint32_t RoutingGraph::findNearestNode(TileBlock* block, int32_t lon, int32_t lat, bool needEdges)
 {
     if (!block || block->nodes.empty())

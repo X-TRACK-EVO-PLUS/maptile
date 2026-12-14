@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+
 namespace MapTile {
 namespace {
     /* a + (b - a) * f / 256 for the three colour bytes at once (red and blue in one word, green in another); opaque */
@@ -16,7 +17,9 @@ namespace {
         const uint32_t gr = (((a & 0x00FF00u) * g + (b & 0x00FF00u) * f) >> 8) & 0x00FF00u;
         return 0xFF000000u | rb | gr;
     }
+
     inline uint32_t* row(const PixelTarget& t, int y) { return reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(t.pixels) + (size_t)y * (size_t)t.stride); }
+
     /* Narrows [x0, x1] to where a + b x is in [lo, hi] */
     void narrow(float a, float b, float lo, float hi, float& x0, float& x1)
     {
@@ -33,8 +36,10 @@ namespace {
         x0 = std::max(x0, t0);
         x1 = std::min(x1, t1);
     }
+
     bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 } // namespace
+
 PixelRect PixelRect::intersect(const PixelRect& o) const
 {
     PixelRect r;
@@ -44,6 +49,7 @@ PixelRect PixelRect::intersect(const PixelRect& o) const
     r.y1 = std::min(y1, o.y1);
     return r;
 }
+
 bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t* src, int w, int h, int stride, const PixelAffine& m)
 {
     const PixelRect clip = clipIn.intersect({ 0, 0, dst.width, dst.height });
@@ -76,10 +82,12 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
      * a cache line a pixel when it is turned by a quarter; a block reads a patch of it that stays in the cache.
      */
     constexpr int BLOCK = 16;
+
     struct Span {
         int x0, x1;
         float au, av;
     };
+
     Span spans[BLOCK];
     for (int by = clip.y0; by < clip.y1; by += BLOCK) {
         const int rows = std::min(BLOCK, clip.y1 - by);
@@ -152,6 +160,7 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
     }
     return true;
 }
+
 void fillRect(const PixelTarget& dst, const PixelRect& rect, uint32_t color)
 {
     const PixelRect r = rect.intersect({ 0, 0, dst.width, dst.height });
@@ -162,6 +171,7 @@ void fillRect(const PixelTarget& dst, const PixelRect& rect, uint32_t color)
         std::fill_n(row(dst, y) + r.x0, r.x1 - r.x0, color);
     }
 }
+
 void drawLine(const PixelTarget& dst, const PixelRect& clipIn, float x0, float y0, float x1, float y1, uint32_t color)
 {
     const PixelRect clip = clipIn.intersect({ 0, 0, dst.width, dst.height });

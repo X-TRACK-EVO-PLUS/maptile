@@ -35,6 +35,7 @@ bool drawTileBitmap(MapRenderer& renderer, TileBitmap& out)
     }
     return true;
 }
+
 BitmapPool::BitmapPool(TileStore& store, int threads, int nice)
     : _store(store)
     , _nice(nice)
@@ -43,6 +44,7 @@ BitmapPool::BitmapPool(TileStore& store, int threads, int nice)
         _threads.emplace_back([this] { work(); });
     }
 }
+
 BitmapPool::~BitmapPool()
 {
     {
@@ -55,6 +57,7 @@ BitmapPool::~BitmapPool()
         t.join();
     }
 }
+
 void BitmapPool::setStyle(const Style& style)
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -63,6 +66,7 @@ void BitmapPool::setStyle(const Style& style)
     _queue.clear();
     _done.clear();
 }
+
 void BitmapPool::run(const Job& job, const std::shared_ptr<const Style>& style, uint32_t generation)
 {
     if (job.decodeOnly) {
@@ -86,6 +90,7 @@ void BitmapPool::run(const Job& job, const std::shared_ptr<const Style>& style, 
         _done.push_back(std::move(bitmap));
     }
 }
+
 void BitmapPool::want(const std::vector<Job>& jobs)
 {
     std::shared_ptr<const Style> style;
@@ -117,6 +122,7 @@ void BitmapPool::want(const std::vector<Job>& jobs)
     }
     _wake.notify_all();
 }
+
 std::vector<TileBitmap> BitmapPool::take()
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -124,11 +130,13 @@ std::vector<TileBitmap> BitmapPool::take()
     out.swap(_done);
     return out;
 }
+
 bool BitmapPool::busy() const
 {
     std::lock_guard<std::mutex> lock(_mutex);
     return !_queue.empty() || !_running.empty();
 }
+
 void BitmapPool::work()
 {
 #if defined(__linux__)

@@ -55,6 +55,7 @@ public:
 
     /// Upper bound on the memory of the cached tiles (see RoutingGraph::setCacheBytes)
     void setCacheBytes(size_t bytes);
+
     /// Longest distance from a start or end point to the road node it snaps to; 0 means no limit
     void setSnapLimit(double metres) { _snapLimitM = metres; }
 
@@ -65,9 +66,11 @@ public:
     /// estimate never overshoots (but the search widens); above 1 it is
     /// faster and the route may be a little longer than the best one.
     void setHeuristicWeight(double w) { _heuristicWeight = w; }
+
     /// Upper bound on the memory of the A* state table; 0 means no limit.
     /// A search that needs more ends as TooLong.
     void setMaxStateBytes(size_t bytes) { _maxStateBytes = bytes; }
+
     /// Asked every 1024 expansions; the search ends as Cancelled when it returns true.
     /// It runs on the searching thread, so it must be cheap (an atomic load).
     void setCancelCheck(bool (*check)(void*), void* context)
@@ -75,6 +78,7 @@ public:
         _cancelCheck = check;
         _cancelContext = context;
     }
+
     /// Find a route between two points
     RouteResult findRoute(const RoutePoint& from, const RoutePoint& to);
 

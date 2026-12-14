@@ -34,6 +34,7 @@ struct RenderOptions {
 struct TileId {
     int z, x, y;
 };
+
 struct RenderStats {
     int tileZoom = 0;
     int tilesDrawn = 0;
@@ -58,8 +59,11 @@ public:
     /* A renderer that shares the decoded tiles of `store` with others, on other threads too. Each thread has a renderer of
      * its own: one renderer is not for two threads. */
     MapRenderer(TileStore& store, const Style& style);
+
     void setTileCacheLimit(size_t tiles) { _store->setLimit(tiles); }
+
     void clearCache() { _store->clear(); }
+
     /* The tile level used for a zoom: nearest integer, kept inside the source's range */
     int tileLevel(float zoom) const;
 
@@ -78,7 +82,9 @@ public:
     /* The tiles of the source that renderLabels() would use for `camera` and that are not decoded yet: for a frame that
      * draws with onlyCached, what to have decoded elsewhere */
     std::vector<TileId> uncachedTiles(const Camera& camera);
+
     void resetStats() { _stats = RenderStats(); }
+
     const RenderStats& stats() const { return _stats; }
 
 private:

@@ -327,6 +327,7 @@ struct TileFixture {
         mkdir((dir + "/10/" + std::to_string(tx)).c_str(), 0755);
         file = dir + "/10/" + std::to_string(tx) + "/" + std::to_string(ty) + ".rng";
     }
+
     ~TileFixture()
     {
         clear();
@@ -334,11 +335,13 @@ struct TileFixture {
         rmdir((dir + "/10").c_str());
         rmdir(dir.c_str());
     }
+
     void clear()
     {
         unlink(file.c_str());
         rmdir(file.c_str()); // when it was made a directory
     }
+
     void put(const std::string& bytes)
     {
         clear();
@@ -347,6 +350,7 @@ struct TileFixture {
         fwrite(bytes.data(), 1, bytes.size(), f);
         fclose(f);
     }
+
     TileLoadStatus load()
     {
         RoutingGraph g;
@@ -356,6 +360,7 @@ struct TileFixture {
         CHECK((b != nullptr) == (st == TileLoadStatus::Ok));
         return st;
     }
+
     RouteStatus route()
     {
         Router r;
@@ -363,6 +368,7 @@ struct TileFixture {
         return r.findRoute({ 116.395, 39.895 }, { 116.405, 39.905 }).status;
     }
 };
+
 // The four test tiles in a directory of their own, so that one of them can be spoiled
 struct FourTiles {
     std::string dir, pattern;
@@ -386,6 +392,7 @@ struct FourTiles {
             }
         }
     }
+
     ~FourTiles()
     {
         for (int x : { 842, 843 }) {
@@ -396,7 +403,9 @@ struct FourTiles {
         rmdir((dir + "/10").c_str());
         rmdir(dir.c_str());
     }
+
     std::string path(int x, int y) const { return dir + "/10/" + std::to_string(x) + "/" + std::to_string(y) + ".rng"; }
+
     void put(int x, int y, const std::string& bytes)
     {
         FILE* f = fopen(path(x, y).c_str(), "wb");

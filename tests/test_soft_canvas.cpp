@@ -8,12 +8,15 @@
 #include <thread>
 #include <vector>
 using namespace MapTile;
+
 namespace {
 constexpr uint32_t BG = 0xFFE6E4DD;
+
 struct Picture {
     int w, h;
     std::vector<uint32_t> px;
     SoftCanvas canvas;
+
     explicit Picture(int width = 64, int height = 48)
         : w(width)
         , h(height)
@@ -22,9 +25,12 @@ struct Picture {
     {
         canvas.beginFrame((float)w, (float)h, Color::rgb(BG));
     }
+
     uint32_t at(int x, int y) const { return px[(size_t)y * w + x]; }
+
     int red(int x, int y) const { return (at(x, y) >> 16) & 255; }
 };
+
 PathBatch ring(std::vector<Vec2> pts)
 {
     PathBatch b;
@@ -35,6 +41,7 @@ PathBatch ring(std::vector<Vec2> pts)
     b.end(true);
     return b;
 }
+
 PathBatch path(std::vector<Vec2> pts)
 {
     PathBatch b = ring(pts);
@@ -42,6 +49,7 @@ PathBatch path(std::vector<Vec2> pts)
     return b;
 }
 } // namespace
+
 TEST_CASE("SoftCanvas: a rectangle is solid inside, the background outside, and its edges are partly covered")
 {
     Picture p;
@@ -60,6 +68,7 @@ TEST_CASE("SoftCanvas: a rectangle is solid inside, the background outside, and 
     CHECK(p.at(20, 5) == 0xFF2040C0);
     CHECK(p.at(20, 4) == BG);
 }
+
 TEST_CASE("SoftCanvas: the winding decides a hole, and the winding of a ring does not matter by itself")
 {
     Picture p;
@@ -83,6 +92,7 @@ TEST_CASE("SoftCanvas: the winding decides a hole, and the winding of a ring doe
     q.canvas.fill(ring({ { 5, 5 }, { 5, 40 }, { 55, 40 }, { 55, 5 } }), Color::rgb(0x00AA00));
     CHECK(q.at(30, 22) == 0xFF00AA00);
 }
+
 TEST_CASE("SoftCanvas: the coverage of a triangle adds up to its area")
 {
     Picture p(64, 64);
@@ -97,6 +107,7 @@ TEST_CASE("SoftCanvas: the coverage of a triangle adds up to its area")
     const double area = 0.5 * std::fabs((58.2 - 4.3) * (59.4 - 3.7) - (17.9 - 4.3) * (20.1 - 3.7));
     CHECK(covered == doctest::Approx(area).epsilon(0.01));
 }
+
 TEST_CASE("SoftCanvas: a shape beyond the picture is cut, and one that goes on past its edge fills to it")
 {
     Picture p;
@@ -121,6 +132,7 @@ TEST_CASE("SoftCanvas: a shape beyond the picture is cut, and one that goes on p
     CHECK(r.at(10, 10) == BG);
     CHECK(r.at(63, 47) == BG);
 }
+
 TEST_CASE("SoftCanvas: a line has the width asked for, its caps and its dashes")
 {
     LineStyle s;
@@ -173,6 +185,7 @@ TEST_CASE("SoftCanvas: a line has the width asked for, its caps and its dashes")
     CHECK(d.red(6, 20) == 0);
     CHECK(d.red(11, 20) > 200); /* in the gap */
 }
+
 TEST_CASE("SoftCanvas: lines that cross, and a corner, do not darken or leave a notch, and a translucent colour mixes")
 {
     LineStyle s;
@@ -203,6 +216,7 @@ TEST_CASE("SoftCanvas: lines that cross, and a corner, do not darken or leave a 
     t.canvas.fill(ring({ { 5, 5 }, { 30, 5 }, { 30, 30 }, { 5, 30 } }), half);
     CHECK(t.red(15, 15) == doctest::Approx(((BG >> 16) & 255) * 0.5f).epsilon(0.02));
 }
+
 TEST_CASE("SoftCanvas: pictures on different threads are independent")
 {
     auto draw = [](uint32_t colour, uint32_t* out) {
@@ -221,6 +235,7 @@ TEST_CASE("SoftCanvas: pictures on different threads are independent")
     CHECK(b == 0xFF445566);
     CHECK(c == 0xFF778899);
 }
+
 TEST_CASE("SoftCanvas: a tile of the test data is drawn, with the colours of the style")
 {
     MBTilesSource source;
@@ -249,17 +264,21 @@ TEST_CASE("SoftCanvas: a tile of the test data is drawn, with the colours of the
     REQUIRE(r.drawBitmapTile(q.canvas, 15, x, y, 15, 2, opt));
     CHECK(q.px == p.px);
 }
+
 #include "bitmap_pool.h"
 #include <atomic>
 #include <chrono>
 #include <future>
 #include <new>
+
 namespace {
 struct PoolFixture {
     MBTilesSource source;
     Style style;
     bool ok = false;
+
     PoolFixture() { ok = MBTilesSource::available() && source.open("tests/data/beijing-mini.mbtiles") && style.loadFile("tests/data/style-light.json"); }
+
     std::vector<BitmapPool::Job> jobs(int level, int n, float zoom) const
     {
         const WorldPos w = lonLatToWorld(116.3895, 39.9225);
@@ -271,6 +290,7 @@ struct PoolFixture {
         return out;
     }
 };
+
 bool waitFor(BitmapPool& pool, int ms = 8000)
 {
     for (int i = 0; i < ms && pool.busy(); i++) {
@@ -279,6 +299,7 @@ bool waitFor(BitmapPool& pool, int ms = 8000)
     return !pool.busy();
 }
 } // namespace
+
 TEST_CASE("BitmapPool: with no threads the tiles are drawn at once, and are what drawing them directly gives")
 {
     PoolFixture fx;
@@ -313,6 +334,7 @@ TEST_CASE("BitmapPool: with no threads the tiles are drawn at once, and are what
     pool.want({ { 30, 0, 0, 14, 0 } });
     CHECK(pool.take().empty());
 }
+
 TEST_CASE("BitmapPool: threads draw the same tiles, asking again drops what was not started, a new style drops them all")
 {
     PoolFixture fx;
@@ -363,6 +385,7 @@ TEST_CASE("BitmapPool: threads draw the same tiles, asking again drops what was 
     styled.setStyle(fx.style);
     CHECK(styled.take().empty());
 }
+
 TEST_CASE("TileStore: threads that want one tile decode it once, and everyone gets it")
 {
     PoolFixture fx;
@@ -395,11 +418,13 @@ TEST_CASE("TileStore: threads that want one tile decode it once, and everyone ge
     store.clear();
     CHECK(store.size() == 0);
 }
+
 namespace {
 /* A source that throws, as one does when it runs out of memory or its file is damaged, after a pause in which another thread asks
  * for the same tile */
 struct ThrowingSource : TileSource {
     std::atomic<int> calls { 0 };
+
     bool getTile(int, int, int, std::vector<uint8_t>&) override
     {
         if (calls++ == 0) {
@@ -410,6 +435,7 @@ struct ThrowingSource : TileSource {
     }
 };
 } // namespace
+
 TEST_CASE("TileStore: a source that throws leaves no tile loading, so the thread that waits for it does not wait for ever")
 {
     ThrowingSource source;
@@ -426,6 +452,7 @@ TEST_CASE("TileStore: a source that throws leaves no tile loading, so the thread
     CHECK_FALSE(bool(second.get()));
     CHECK(source.calls == 2); /* nothing was kept of the failure: the second asked the source again */
 }
+
 TEST_CASE("TileStore: find answers from what is kept and reads nothing; decode-only jobs fill it")
 {
     PoolFixture fx;
@@ -478,6 +505,7 @@ struct Pixels {
     int w, h;
     std::vector<uint32_t> px;
     PixelTarget t;
+
     Pixels(int width, int height, uint32_t fill = 0xFF000000)
         : w(width)
         , h(height)
@@ -488,8 +516,10 @@ struct Pixels {
         t.height = h;
         t.stride = w * 4;
     }
+
     uint32_t at(int x, int y) const { return px[(size_t)y * w + x]; }
 };
+
 /* A bitmap whose pixel (u, v) has red u * 16 and green v * 16 */
 std::vector<uint32_t> ramp(int n)
 {
@@ -501,7 +531,9 @@ std::vector<uint32_t> ramp(int n)
     }
     return b;
 }
+
 int red(uint32_t c) { return (c >> 16) & 255; }
+
 int green(uint32_t c) { return (c >> 8) & 255; }
 } // namespace
 

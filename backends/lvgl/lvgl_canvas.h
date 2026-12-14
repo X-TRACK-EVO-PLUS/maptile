@@ -7,6 +7,7 @@
 #include "lvgl/lvgl.h"
 #include "maptile/canvas.h"
 #include <functional>
+
 namespace MapTile {
 
 /*
@@ -35,7 +36,9 @@ public:
     void stroke(const PathBatch& paths, const LineStyle& style) override;
     Vec2 measureText(const char* utf8, const TextStyle& style) override;
     void drawText(Vec2 center, const char* utf8, const TextStyle& style) override;
+
     void endFrame() override { submit(); }
+
     ~LvglCanvas() override;
 
 private:

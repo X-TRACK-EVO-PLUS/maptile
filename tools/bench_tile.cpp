@@ -12,19 +12,27 @@
 #include <string>
 #include <vector>
 using namespace MapTile;
+
 static double now()
 {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+
 /* draws nothing: what is left of a tile's time is the projecting and the simplifying of its geometry */
 struct NullCanvas : Canvas {
     void beginFrame(float, float, const Color&) override { }
+
     void fill(const PathBatch&, const Color&) override { }
+
     void stroke(const PathBatch&, const LineStyle&) override { }
+
     Vec2 measureText(const char*, const TextStyle&) override { return { 0, 0 }; }
+
     void drawText(Vec2, const char*, const TextStyle&) override { }
+
     void endFrame() override { }
 };
+
 int main(int argc, char** argv)
 {
     std::string mb, style, out;

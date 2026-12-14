@@ -19,6 +19,7 @@ namespace {
             bool negate;
             std::vector<uint8_t> ok; /* per value index */
         };
+
         std::vector<Term> terms;
         bool impossible = false;
 
@@ -37,6 +38,7 @@ namespace {
                 terms.push_back(std::move(term));
             }
         }
+
         bool operator()(const MvtLayer& layer, const MvtFeature& f) const
         {
             for (const auto& t : terms) {
@@ -112,6 +114,7 @@ MapRenderer::MapRenderer(TileSource& source, const Style& style)
     , _style(style)
 {
 }
+
 MapRenderer::MapRenderer(TileStore& store, const Style& style)
     : _store(&store)
     , _style(style)
@@ -128,6 +131,7 @@ std::shared_ptr<const MvtTile> MapRenderer::loadTile(int z, int x, int y, bool& 
 {
     return _store->get(z, x, y, &decoded);
 }
+
 std::vector<MapRenderer::FrameTile> MapRenderer::collectTiles(const Camera& cam, const RenderOptions& opt)
 {
     int z = tileLevel(cam.zoom);
@@ -182,6 +186,7 @@ std::vector<MapRenderer::FrameTile> MapRenderer::collectTiles(const Camera& cam,
     }
     return tiles;
 }
+
 void MapRenderer::render(Canvas& canvas, const Camera& cam, const RenderOptions& opt)
 {
     _stats = RenderStats();
@@ -193,12 +198,14 @@ void MapRenderer::render(Canvas& canvas, const Camera& cam, const RenderOptions&
         drawLabels(canvas, tiles, cam, opt);
     canvas.endFrame();
 }
+
 void MapRenderer::renderLabels(Canvas& canvas, const Camera& cam, const RenderOptions& opt)
 {
     const std::vector<FrameTile> tiles = collectTiles(cam, opt);
     drawLabels(canvas, tiles, cam, opt);
     canvas.endFrame();
 }
+
 std::vector<TileId> MapRenderer::uncachedTiles(const Camera& cam)
 {
     RenderOptions opt;
@@ -208,10 +215,12 @@ std::vector<TileId> MapRenderer::uncachedTiles(const Camera& cam)
     _stats = stats;
     return _pending;
 }
+
 float MapRenderer::bitmapPixels(int level, float zoom)
 {
     return (float)(256.0 * std::exp2((double)zoom - (double)level));
 }
+
 bool MapRenderer::drawBitmapTile(Canvas& canvas, int level, int x, int y, float zoom, int bleed, const RenderOptions& opt)
 {
     if (level < _store->minZoom() || level > 22 || x < 0 || y < 0 || x >= (1 << std::min(level, 30)) || y >= (1 << std::min(level, 30)))
@@ -239,6 +248,7 @@ bool MapRenderer::drawBitmapTile(Canvas& canvas, int level, int x, int y, float 
     canvas.endFrame();
     return true;
 }
+
 void MapRenderer::drawLayer(Canvas& canvas, const StyleLayer& layer, const std::vector<FrameTile>& tiles,
     const Camera& cam, const RenderOptions& opt)
 {
@@ -315,6 +325,7 @@ void MapRenderer::drawLabels(Canvas& canvas, const std::vector<FrameTile>& tiles
         std::string text;
         TextStyle style;
     };
+
     std::vector<Placed> placed;
     std::vector<Rect> boxes = opt.labelKeepOut;
     std::map<std::string, Vec2> measured;

@@ -107,10 +107,12 @@ struct NodeState {
 struct OpenEntry {
     float fScore;
     GlobalNodeId id;
+
     bool operator>(const OpenEntry& o) const { return fScore > o.fScore; }
 };
 
 }
+
 RouteResult MapTile::findRouteReference(RoutingGraph* _graph, const RoutePoint& from, const RoutePoint& to,
     int _maxIterations, double _snapLimitM)
 {

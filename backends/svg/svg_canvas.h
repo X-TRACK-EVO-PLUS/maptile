@@ -26,6 +26,7 @@ public:
     void endFrame() override;
 
     const std::string& svg() const { return _svg; }
+
     bool save(const char* path) const;
 
 private:

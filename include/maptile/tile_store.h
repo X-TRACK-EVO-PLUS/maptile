@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+
 namespace MapTile {
 /*
  * The decoded tiles of a source that were used last: what a renderer asks for, kept so that the next frame does not read and
@@ -31,7 +32,9 @@ public:
     void setLimit(size_t tiles);
     void clear();
     size_t size() const;
+
     int minZoom() const { return _source.minZoom(); }
+
     int maxZoom() const { return _source.maxZoom(); }
 
 private:
@@ -39,6 +42,7 @@ private:
         std::shared_ptr<const MvtTile> tile; /* null: not available */
         std::list<uint64_t>::iterator lru;
     };
+
     TileSource& _source;
     mutable std::mutex _mutex; /* the cache, its order, the tiles being read */
     std::condition_variable _loaded;

@@ -17,12 +17,14 @@
 #include <string>
 #include <vector>
 using namespace MapTile;
+
 static double metres(double lon1, double lat1, double lon2, double lat2)
 {
     double dy = (lat2 - lat1) * 110574.0;
     double dx = (lon2 - lon1) * 111320.0 * cos((lat1 + lat2) * 0.5 * M_PI / 180.0);
     return sqrt(dx * dx + dy * dy);
 }
+
 static double pathLen(const RouteResult& r)
 {
     double s = 0;
@@ -30,6 +32,7 @@ static double pathLen(const RouteResult& r)
         s += metres(r.path[i - 1].lon, r.path[i - 1].lat, r.path[i].lon, r.path[i].lat);
     return s;
 }
+
 int main(int argc, char** argv)
 {
     std::string dir = argv[1];
@@ -69,10 +72,12 @@ int main(int argc, char** argv)
         r[i].setHeuristicWeight(Hs[i]);
         r[i].setSnapLimit(300);
     }
+
     struct Band {
         const char* n;
         double lo, hi;
     } bands[] = { { "short", 3, 10 }, { "medium", 20, 60 }, { "long", 100, 250 } };
+
     for (auto& b : bands) {
         std::vector<double> dd[NH];
         long it[NH] = { 0 };

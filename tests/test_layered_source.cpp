@@ -2,6 +2,7 @@
 #include "test_common.h"
 #include <map>
 using namespace MapTile;
+
 namespace {
 /* A source of a few tiles, each holding one byte that says whose it is */
 class FakeSource : public TileSource {
@@ -12,7 +13,9 @@ public:
         , _maxZ(maxZ)
     {
     }
+
     void add(int z, int x, int y) { _has[{ z, x, y }] = true; }
+
     bool getTile(int z, int x, int y, std::vector<uint8_t>& out) override
     {
         asked++;
@@ -21,24 +24,30 @@ public:
         out.assign(1, _who);
         return true;
     }
+
     int minZoom() const override { return _minZ; }
+
     int maxZoom() const override { return _maxZ; }
+
     int asked = 0;
 
 private:
     struct Key {
         int z, x, y;
+
         bool operator<(const Key& o) const
         {
             return z != o.z ? z < o.z : x != o.x ? x < o.x
                                                  : y < o.y;
         }
     };
+
     std::map<Key, bool> _has;
     uint8_t _who;
     int _minZ, _maxZ;
 };
 } // namespace
+
 TEST_CASE("LayeredSource: the detail where it has the tile, the overview elsewhere")
 {
     FakeSource detail('d', 10, 14), overview('o', 0, 10);
@@ -69,6 +78,7 @@ TEST_CASE("LayeredSource: the detail where it has the tile, the overview elsewhe
     CHECK_FALSE(s.getTile(12, 1, 1, out));
     CHECK_FALSE(s.getTile(3, 0, 0, out));
 }
+
 TEST_CASE("LayeredSource: without an overview it is the detail source")
 {
     FakeSource detail('d', 13, 14);

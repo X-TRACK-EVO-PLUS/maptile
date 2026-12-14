@@ -19,6 +19,7 @@ struct Fixture {
         ok = MBTilesSource::available() && source.open("tests/data/beijing-mini.mbtiles")
             && style.loadFile("tests/data/style-light.json");
     }
+
     Camera camera(float zoom = 16, float bearing = 0) const
     {
         Camera c;
@@ -48,24 +49,29 @@ public:
         width = w;
         height = h;
     }
+
     void fill(const PathBatch& b, const Color&) override
     {
         fills++;
         vertices += b.pts.size();
     }
+
     void stroke(const PathBatch& b, const LineStyle& s) override
     {
         strokes++;
         vertices += b.pts.size();
         lineWidths.push_back(s.width);
     }
+
     Vec2 measureText(const char* t, const TextStyle& s) override { return { (float)strlen(t) * s.size * 0.4f, s.size * 1.2f }; }
+
     void drawText(Vec2 c, const char* t, const TextStyle&) override
     {
         texts++;
         words.push_back(t);
         where.push_back(c);
     }
+
     void endFrame() override { }
 };
 
@@ -226,6 +232,7 @@ TEST_CASE("SvgCanvas: well-formed output")
     CHECK(s.find("<text") != std::string::npos);
     CHECK(s.size() > 5000);
 }
+
 TEST_CASE("MapRenderer: a tile as a bitmap, its size follows the zoom, the labels come apart from it")
 {
     Fixture fx;

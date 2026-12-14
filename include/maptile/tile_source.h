@@ -20,7 +20,9 @@ class TileSource {
 public:
     virtual ~TileSource() = default;
     virtual bool getTile(int z, int x, int y, std::vector<uint8_t>& out) = 0;
+
     virtual int minZoom() const { return 0; }
+
     virtual int maxZoom() const { return 14; }
 };
 
@@ -34,7 +36,9 @@ class DirectorySource : public TileSource {
 public:
     DirectorySource(const std::string& pattern, int minZoom = 0, int maxZoom = 14);
     bool getTile(int z, int x, int y, std::vector<uint8_t>& out) override;
+
     int minZoom() const override { return _minZoom; }
+
     int maxZoom() const override { return _maxZoom; }
 
 private:
@@ -53,6 +57,7 @@ public:
         , _overview(overview)
     {
     }
+
     bool getTile(int z, int x, int y, std::vector<uint8_t>& out) override;
     int minZoom() const override;
     int maxZoom() const override;
@@ -70,10 +75,15 @@ public:
     static bool available();
     bool open(const char* path);
     void close();
+
     bool isOpen() const { return _db != nullptr; }
+
     bool getTile(int z, int x, int y, std::vector<uint8_t>& out) override;
+
     int minZoom() const override { return _minZoom; }
+
     int maxZoom() const override { return _maxZoom; }
+
     std::string metadata(const std::string& key);
 
 private:

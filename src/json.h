@@ -19,6 +19,7 @@ struct Json {
         STR,
         ARR,
         OBJ };
+
     Type type = NUL;
     bool b = false;
     double n = 0;
@@ -33,9 +34,13 @@ struct Json {
                 return &kv.second;
         return nullptr;
     }
+
     bool isNum() const { return type == NUM; }
+
     bool isStr() const { return type == STR; }
+
     bool isArr() const { return type == ARR; }
+
     bool isObj() const { return type == OBJ; }
 };
 

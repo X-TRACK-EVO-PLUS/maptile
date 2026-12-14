@@ -5,6 +5,7 @@
 #ifndef MAPTILE_PIXEL_BLIT_H
 #define MAPTILE_PIXEL_BLIT_H
 #include <cstdint>
+
 namespace MapTile {
 /*
  * Putting the bitmaps of tiles (0xFFRRGGBB, opaque) on a picture of the same format: copied where they are not turned or
@@ -19,12 +20,16 @@ struct PixelTarget {
     int width = 0, height = 0;
     int stride = 0; /* bytes */
 };
+
 /* A rectangle of pixels, x0 <= x < x1, y0 <= y < y1 */
 struct PixelRect {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+
     bool empty() const { return x1 <= x0 || y1 <= y0; }
+
     PixelRect intersect(const PixelRect& o) const;
 };
+
 /* Where a bitmap goes: its pixel (u, v) (the corner of the pixel, not its middle) lands on the picture at
  * (ox + ux * u + vx * v, oy + uy * u + vy * v) */
 struct PixelAffine {
@@ -32,6 +37,7 @@ struct PixelAffine {
     float ux = 1, uy = 0;
     float vx = 0, vy = 1;
 };
+
 /* The bitmap `src` (w x h, `stride` bytes a row) on `dst`, inside `clip`. False if the map is degenerate (nothing drawn). */
 bool blitAffine(const PixelTarget& dst, const PixelRect& clip, const uint32_t* src, int w, int h, int stride, const PixelAffine& m);
 void fillRect(const PixelTarget& dst, const PixelRect& rect, uint32_t color);

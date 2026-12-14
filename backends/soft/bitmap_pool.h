@@ -13,6 +13,7 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+
 namespace MapTile {
 /* A tile drawn into pixels (0xFFRRGGBB, `size` square, 64-byte aligned) */
 struct TileBitmap {
@@ -24,8 +25,10 @@ struct TileBitmap {
     uint32_t generation = 0;
     std::unique_ptr<uint32_t, void (*)(void*)> data { nullptr, std::free };
 };
+
 /* Draws the tile asked for in `out` (level, x, y, zoom, bleed) on this thread; false if it is not a tile there can be */
 bool drawTileBitmap(MapRenderer& renderer, TileBitmap& out);
+
 /*
  * Threads that draw tiles into bitmaps, so that the thread of the screen does not wait for any. What is wanted is a list in
  * the order of need; asking again replaces what has not been started. The renderers of the threads share one TileStore,
@@ -43,11 +46,13 @@ public:
         float zoom;
         int bleed;
         bool decodeOnly = false;
+
         bool operator==(const Job& o) const
         {
             return level == o.level && x == o.x && y == o.y && zoom == o.zoom && bleed == o.bleed && decodeOnly == o.decodeOnly;
         }
     };
+
     BitmapPool(TileStore& store, int threads, int nice = 0);
     ~BitmapPool();
     BitmapPool(const BitmapPool&) = delete;
@@ -61,6 +66,7 @@ public:
     std::vector<TileBitmap> take();
     /* Something is queued or being drawn */
     bool busy() const;
+
     int threads() const { return (int)_threads.size(); }
 
 private:

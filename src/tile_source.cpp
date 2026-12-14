@@ -95,7 +95,9 @@ int LayeredSource::maxZoom() const
 #ifdef MAPTILE_WITH_SQLITE
 
 MBTilesSource::MBTilesSource() = default;
+
 MBTilesSource::~MBTilesSource() { close(); }
+
 bool MBTilesSource::available() { return true; }
 
 bool MBTilesSource::open(const char* path)
@@ -163,10 +165,15 @@ bool MBTilesSource::getTile(int z, int x, int y, std::vector<uint8_t>& out)
 
 MBTilesSource::MBTilesSource() = default;
 MBTilesSource::~MBTilesSource() = default;
+
 bool MBTilesSource::available() { return false; }
+
 bool MBTilesSource::open(const char*) { return false; }
+
 void MBTilesSource::close() { }
+
 bool MBTilesSource::getTile(int, int, int, std::vector<uint8_t>&) { return false; }
+
 std::string MBTilesSource::metadata(const std::string&) { return std::string(); }
 
 #endif

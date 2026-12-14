@@ -3,20 +3,24 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "maptile/tile_store.h"
+
 namespace MapTile {
 namespace {
     uint64_t tileKey(int z, int x, int y) { return (uint64_t(z) << 52) | (uint64_t(x) << 26) | uint64_t(y); }
 }
+
 TileStore::TileStore(TileSource& source, size_t limit)
     : _source(source)
     , _limit(limit)
 {
 }
+
 bool TileStore::cached(int z, int x, int y) const
 {
     std::lock_guard<std::mutex> lock(_mutex);
     return _cache.count(tileKey(z, x, y)) != 0;
 }
+
 bool TileStore::find(int z, int x, int y, std::shared_ptr<const MvtTile>& out)
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -28,6 +32,7 @@ bool TileStore::find(int z, int x, int y, std::shared_ptr<const MvtTile>& out)
     out = it->second.tile;
     return true;
 }
+
 void TileStore::setLimit(size_t tiles)
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -37,17 +42,20 @@ void TileStore::setLimit(size_t tiles)
         _lru.pop_back();
     }
 }
+
 void TileStore::clear()
 {
     std::lock_guard<std::mutex> lock(_mutex);
     _cache.clear();
     _lru.clear();
 }
+
 size_t TileStore::size() const
 {
     std::lock_guard<std::mutex> lock(_mutex);
     return _cache.size();
 }
+
 std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded)
 {
     const uint64_t key = tileKey(z, x, y);

@@ -1,1 +1,5 @@
+---
+# Based on WebKit style; kept the same as the X-TRACK-EVO application's .clang-format
 BasedOnStyle: WebKit
+# a blank line between function definitions (WebKit leaves it to the author, and the new code crowded them)
+SeparateDefinitionBlocks: Always

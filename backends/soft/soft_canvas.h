@@ -7,6 +7,7 @@
 #include "maptile/canvas.h"
 #include <cstdint>
 #include <vector>
+
 namespace MapTile {
 /*
  * Draws onto a block of 32-bit pixels (0xAARRGGBB, alpha not touched) with a rasteriser of its own, made for what a vector
@@ -32,8 +33,11 @@ public:
     void beginFrame(float width, float height, const Color& background) override;
     void fill(const PathBatch& rings, const Color& color) override;
     void stroke(const PathBatch& paths, const LineStyle& style) override;
+
     Vec2 measureText(const char*, const TextStyle&) override { return { 0, 0 }; }
+
     void drawText(Vec2, const char*, const TextStyle&) override { }
+
     void endFrame() override { }
 
 private:

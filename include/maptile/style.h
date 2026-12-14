@@ -35,12 +35,14 @@ struct Filter {
         bool negate = false;
         std::vector<std::string> values;
     };
+
     std::vector<Term> terms;
 };
 
 struct StyleLayer {
     enum Kind { FILL,
         LINE };
+
     std::string id;
     std::string source; /* tile layer name */
     Kind kind = FILL;
@@ -76,17 +78,23 @@ class Style {
 public:
     bool loadFile(const char* path);
     bool loadString(const char* json, size_t size);
+
     bool loadString(const std::string& json) { return loadString(json.data(), json.size()); }
+
     const std::string& error() const { return _error; }
 
     const std::string& name() const { return _name; }
+
     Color background() const { return _background.value; }
+
     const std::vector<StyleLayer>& layers() const { return _layers; }
+
     const std::vector<StyleLabel>& labels() const { return _labels; }
 
     /* Palette entries as loaded, plus any override. Takes effect immediately. */
     void setColor(const std::string& name, const Color& color);
     bool color(const std::string& name, Color& out) const;
+
     const std::map<std::string, Color>& palette() const { return _palette; }
 
 private:

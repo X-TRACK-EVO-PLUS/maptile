@@ -36,13 +36,17 @@ struct Camera {
 
     /* Screen pixels per world unit */
     double worldToPixel() const { return 256.0 * std::exp2((double)zoom); }
+
     /* Metres per screen pixel at the centre latitude */
     double metresPerPixel() const;
 
     Vec2 toScreen(const WorldPos& w) const;
     WorldPos toWorld(Vec2 screen) const;
+
     Vec2 lonLatToScreen(double lon, double lat) const { return toScreen(lonLatToWorld(lon, lat)); }
+
     void screenToLonLat(Vec2 s, double& lon, double& lat) const { worldToLonLat(toWorld(s), lon, lat); }
+
     /* Move the centre by a screen-space drag (dx, dy) in pixels */
     void panByScreen(float dx, float dy);
 };

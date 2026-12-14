@@ -29,15 +29,21 @@ struct PathBatch {
         ends.clear();
         closed.clear();
     }
+
     bool empty() const { return ends.empty(); }
+
     void begin() { _mark = (uint32_t)pts.size(); }
+
     void add(Vec2 p) { pts.push_back(p); }
+
     uint32_t count() const { return (uint32_t)pts.size() - _mark; }
+
     void end(bool isClosed)
     {
         ends.push_back((uint32_t)pts.size());
         closed.push_back(isClosed ? 1 : 0);
     }
+
     /* Drop the sub-path started by begin() */
     void rollback() { pts.resize(_mark); }
 

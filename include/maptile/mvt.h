@@ -20,6 +20,7 @@ struct MvtValue {
         STRING,
         NUMBER,
         BOOL };
+
     Kind kind = NONE;
     double number = 0;
     std::string text; /* STRING, and the textual form of numbers and bools */
@@ -34,6 +35,7 @@ struct MvtFeature {
         POINT = 1,
         LINE = 2,
         POLYGON = 3 };
+
     Type type = UNKNOWN;
     uint32_t part0 = 0; /* first part (a point cluster, a line, or a ring) */
     uint32_t partN = 0;
@@ -56,7 +58,9 @@ struct MvtLayer {
     /* Value index of `keyIdx` on `f`, or -1 */
     int valueOf(const MvtFeature& f, int keyIdx) const;
     const std::string& text(const MvtFeature& f, int keyIdx) const;
+
     uint32_t partBegin(uint32_t part) const { return partStart[part]; }
+
     uint32_t partEnd(uint32_t part) const { return partStart[part + 1]; }
 };
 

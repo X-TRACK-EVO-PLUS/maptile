@@ -97,6 +97,7 @@ namespace {
 struct NodeKey {
     uint16_t tileX, tileY;
     uint32_t local;
+
     bool operator==(const NodeKey& o) const { return tileX == o.tileX && tileY == o.tileY && local == o.local; }
 };
 
@@ -115,6 +116,7 @@ public:
     Mapping() = default;
     Mapping(const Mapping&) = delete;
     Mapping& operator=(const Mapping&) = delete;
+
     ~Mapping() { release(); }
 
     /// Zero-filled memory, or false
@@ -134,6 +136,7 @@ public:
         _bytes = bytes;
         return true;
     }
+
     void release()
     {
         if (!_p)
@@ -146,7 +149,9 @@ public:
         _p = nullptr;
         _bytes = 0;
     }
+
     void* data() const { return _p; }
+
     void swap(Mapping& o)
     {
         std::swap(_p, o._p);
@@ -250,6 +255,7 @@ private:
 struct OpenEntry {
     float fScore;
     uint32_t record;
+
     bool operator>(const OpenEntry& o) const { return fScore > o.fScore; }
 };
 

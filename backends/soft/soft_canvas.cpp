@@ -11,24 +11,28 @@
 namespace MapTile {
 namespace {
     constexpr float TWO_PI = 6.2831853f;
+
     /* the next whole number up from one that is not negative (the library's ceil is a call on the CPU of the board) */
     inline int ceilPos(float v)
     {
         const int i = (int)v;
         return (float)i < v ? i + 1 : i;
     }
+
     /* a colour channel moved towards `src` by k/255, exactly: (dst*(255-k) + src*k) / 255 rounded, with no division */
     inline int mixChannel(int dst, int src, int k)
     {
         const int t = dst * (255 - k) + src * k + 128;
         return (t + (t >> 8)) >> 8;
     }
+
     inline uint32_t mixPixel(uint32_t d, int sr, int sg, int sb, int k)
     {
         return 0xFF000000u | ((uint32_t)mixChannel((d >> 16) & 255, sr, k) << 16) | ((uint32_t)mixChannel((d >> 8) & 255, sg, k) << 8)
             | (uint32_t)mixChannel(d & 255, sb, k);
     }
 } // namespace
+
 SoftCanvas::SoftCanvas(uint32_t* pixels, int width, int height, int strideBytes)
     : _pixels(pixels)
     , _w(std::min(width, MAX_WIDTH))
@@ -43,6 +47,7 @@ SoftCanvas::SoftCanvas(uint32_t* pixels, int width, int height, int strideBytes)
     _minRow = 1 << 30;
     _maxRow = -1;
 }
+
 void SoftCanvas::beginFrame(float width, float height, const Color& background)
 {
     _w = std::min(_bufW, ceilPos(std::max(width, 0.0f)));
@@ -53,6 +58,7 @@ void SoftCanvas::beginFrame(float width, float height, const Color& background)
         std::fill(row, row + _w, px);
     }
 }
+
 /* One edge, left in the accumulation buffer as the area it covers to its right, row by row */
 void SoftCanvas::edge(float x0, float y0, float x1, float y1)
 {
@@ -120,6 +126,7 @@ void SoftCanvas::edge(float x0, float y0, float x1, float y1)
         x = xnext;
     }
 }
+
 void SoftCanvas::polygon(const Vec2* p, int n)
 {
     if (n < 3) {
@@ -141,6 +148,7 @@ void SoftCanvas::polygon(const Vec2* p, int n)
         edge(a.x, a.y, b.x, b.y);
     }
 }
+
 /* The coverage of everything added, laid over the pixels in `color`; the buffer is left empty */
 void SoftCanvas::resolve(const Color& color)
 {
@@ -237,6 +245,7 @@ void SoftCanvas::resolve(const Color& color)
         span(row, x, _w, sum); /* what is right of the last edge: nothing, or the shape that goes on to the picture's edge */
     }
 }
+
 void SoftCanvas::fill(const PathBatch& rings, const Color& color)
 {
     uint32_t begin = 0;
@@ -246,6 +255,7 @@ void SoftCanvas::fill(const PathBatch& rings, const Color& color)
     }
     resolve(color);
 }
+
 /* A segment as a rectangle, wound the same way whichever way the segment goes */
 void SoftCanvas::quad(Vec2 a, Vec2 b, float h)
 {
@@ -266,6 +276,7 @@ void SoftCanvas::quad(Vec2 a, Vec2 b, float h)
     edge(p2.x, p2.y, p3.x, p3.y);
     edge(p3.x, p3.y, p0.x, p0.y);
 }
+
 /* A disc wound as quad() is */
 void SoftCanvas::disc(Vec2 c, float r)
 {
@@ -278,6 +289,7 @@ void SoftCanvas::disc(Vec2 c, float r)
     }
     polygon(p, n);
 }
+
 void SoftCanvas::strokeRun(const Vec2* p, int n, bool closed, const LineStyle& s)
 {
     const float h = s.width * 0.5f;
@@ -328,6 +340,7 @@ void SoftCanvas::strokeRun(const Vec2* p, int n, bool closed, const LineStyle& s
         }
     }
 }
+
 void SoftCanvas::stroke(const PathBatch& paths, const LineStyle& s)
 {
     if (s.width <= 0.05f) {

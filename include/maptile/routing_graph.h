@@ -51,14 +51,20 @@ struct RngBorderNode {
 
 /* Edge flag accessors */
 inline bool edgeIsOneway(uint16_t flags) { return (flags & 0x1) != 0; }
+
 inline int edgeRoadClass(uint16_t flags) { return (flags >> 1) & 0x7; }
+
 inline int edgeSurface(uint16_t flags) { return (flags >> 4) & 0x3; }
+
 inline bool edgeIsBridge(uint16_t flags) { return (flags & (1 << 6)) != 0; }
+
 inline bool edgeIsTunnel(uint16_t flags) { return (flags & (1 << 7)) != 0; }
+
 inline int edgeBicycleAccess(uint16_t flags) { return (flags >> 8) & 0x3; }
 
 /* The router will not use an edge of a motorway or one that bicycles may not enter (see edgeCost() in router.cpp) */
 inline bool edgeIsRideable(uint16_t flags) { return edgeBicycleAccess(flags) != 0 && edgeRoadClass(flags) != 0; }
+
 /**
  * A loaded tile block.
  */
@@ -77,6 +83,7 @@ struct TileBlock {
  */
 struct TileKey {
     int x, y;
+
     bool operator==(const TileKey& o) const { return x == o.x && y == o.y; }
 };
 

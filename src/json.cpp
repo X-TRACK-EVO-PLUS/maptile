@@ -26,6 +26,7 @@ namespace {
             }
             return false;
         }
+
         const char* start = nullptr;
 
         void ws()
@@ -33,6 +34,7 @@ namespace {
             while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r'))
                 p++;
         }
+
         bool lit(const char* word)
         {
             size_t n = std::strlen(word);
@@ -42,6 +44,7 @@ namespace {
             }
             return false;
         }
+
         static void utf8(std::string& out, unsigned cp)
         {
             if (cp < 0x80) {
@@ -60,6 +63,7 @@ namespace {
                 out += (char)(0x80 | (cp & 0x3f));
             }
         }
+
         bool hex4(unsigned& v)
         {
             if (end - p < 4)
@@ -79,6 +83,7 @@ namespace {
             }
             return true;
         }
+
         bool string(std::string& out)
         {
             if (p >= end || *p != '"')
@@ -132,6 +137,7 @@ namespace {
             p++;
             return true;
         }
+
         bool value(Json& v)
         {
             ws();

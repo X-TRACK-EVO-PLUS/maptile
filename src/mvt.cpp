@@ -16,6 +16,7 @@ namespace {
         const uint8_t* end;
 
         bool eof() const { return p >= end; }
+
         bool varint(uint64_t& v)
         {
             v = 0;
@@ -29,6 +30,7 @@ namespace {
             }
             return false;
         }
+
         bool bytes(uint64_t n, Reader& sub)
         {
             if (n > uint64_t(end - p))
@@ -37,6 +39,7 @@ namespace {
             p += n;
             return true;
         }
+
         /* Next field header. `payload` is set for length-delimited fields,
          * `value` for varints and fixed-width ones. */
         bool field(uint32_t& num, uint32_t& wire, uint64_t& value, Reader& payload)

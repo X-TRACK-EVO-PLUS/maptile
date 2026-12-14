@@ -8,16 +8,20 @@ on:
 # Every job below runs a stage of tools/check.sh, the script that the pre-push hook runs whole: a check is written once, there, and
 # what passes on a developer machine passes here. Nothing is listed in this file that the script does not do.
 jobs:
-  # The rules of a commit message (tools/check_commit_msg.sh, the same as the commit-msg hook), for every commit of the push or the
-  # pull request: the hook can be skipped or not installed, this cannot.
-  commit-lint:
-    name: Commit messages
+  # What does not build the library: the rules of a commit message (tools/check_commit_msg.sh, the same as the commit-msg hook) for
+  # every commit of the push or the pull request, which the hook cannot enforce (it can be skipped or not installed), and the format.
+  lint:
+    name: Commit messages and format
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           # the whole history, to resolve the range of the push
           fetch-depth: 0
+      - name: Install clang-format and cmake-format
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang-format-14 python3-pip
+          python3 -m pip install --user --break-system-packages cmake-format==0.6.13
       - name: Check the commit messages
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -32,34 +36,22 @@ jobs:
             RANGE="HEAD~1..HEAD"
           fi
           CHECK_RANGE="${RANGE}" bash tools/check.sh commits
-  format:
-    name: Code Format Check
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install clang-format and cmake-format
-        run: |
-          sudo apt-get update && sudo apt-get install -y clang-format-14 python3-pip
-          python3 -m pip install --user --break-system-packages cmake-format==0.6.13
       - name: Check formatting
         run: bash tools/check.sh format
-  test:
-    name: Build and test
+  # The builds that only compile and run a few tests, in one job so that the dependencies are installed once:
+  #   release   optimised: the warnings that need the optimiser to see (maybe-uninitialized) show up here
+  #   minimal   without zlib and sqlite3
+  #   embedded  without exceptions and RTTI, no log code, optimised for size (a small device)
+  # (tools/check.sh test, the plain debug build, is not here: coverage builds the same and runs the same tests.)
+  build:
+    name: Release, minimal and embedded builds
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
-      - run: bash tools/check.sh test
-  # Optimised: the warnings that need the optimiser to see (maybe-uninitialized) show up here and not in the build above
-  test-release:
-    name: Release build and test
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
-      - run: bash tools/check.sh release
+      - run: bash tools/check.sh release minimal embedded
+  # The tests under AddressSanitizer and UndefinedBehaviorSanitizer, with the tests of damaged tiles (they run in parallel)
   test-sanitize:
     name: AddressSanitizer and UndefinedBehaviorSanitizer
     runs-on: ubuntu-24.04
@@ -68,7 +60,8 @@ jobs:
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
       - run: bash tools/check.sh sanitize
-  # The lines that the tests run, counted: tools/check_coverage.py says how many there must be (90% of all of the code, 80% of each file)
+  # The lines that the tests run, counted: tools/check_coverage.py says how many there must be (90% of all of the code, 80% of each file).
+  # This is also the debug build with -Werror and the tests (the stage `test`).
   coverage:
     name: Coverage of the tests
     runs-on: ubuntu-24.04
@@ -86,23 +79,6 @@ jobs:
           name: coverage-report
           path: build/coverage/report
           if-no-files-found: ignore
-  test-minimal:
-    name: Build without zlib and sqlite3
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build
-      - run: bash tools/check.sh minimal
-  # What a small device builds: no exceptions, no RTTI, no log code, optimised for size
-  build-embedded:
-    name: Build for a small device
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
-      - run: bash tools/check.sh embedded
   test-tools:
     name: Python tools
     runs-on: ubuntu-24.04

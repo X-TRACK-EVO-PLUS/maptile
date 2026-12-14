@@ -158,72 +158,83 @@ TEST_CASE("decodeMvt: the hand-built tile, and every prefix of it, are what the 
     }
 }
 
-TEST_CASE("decodeMvt: tiles that are cut short give what the reference decoder gives")
+/* The three tests below read the decoder's damage handling over thousands of damaged tiles: they take most of the time of the suite
+ * and run as a ctest each (tests/CMakeLists.txt), so that they run in parallel */
+TEST_SUITE("damaged-cut")
 {
-    const auto tiles = fixtureTiles();
-    if (tiles.empty())
-        return;
-    size_t failed = 0, tried = 0;
-    for (size_t i = 0; i < tiles.size(); i += 5) {
-        const std::vector<uint8_t>& full = tiles[i];
-        const size_t step = full.size() / 60 + 1;
-        for (size_t cut = 0; cut < full.size(); cut += step) {
-            const std::vector<uint8_t> prefix(full.begin(), full.begin() + cut);
-            std::string why;
-            INFO("tile " << i << " cut at " << cut << ": " << why);
-            CHECK(agree(prefix, &why));
-            MvtTile t;
-            failed += !decodeMvt(prefix.data(), prefix.size(), t);
-            tried++;
+    TEST_CASE("decodeMvt: tiles that are cut short give what the reference decoder gives")
+    {
+        const auto tiles = fixtureTiles();
+        if (tiles.empty())
+            return;
+        size_t failed = 0, tried = 0;
+        for (size_t i = 0; i < tiles.size(); i += 5) {
+            const std::vector<uint8_t>& full = tiles[i];
+            const size_t step = full.size() / 60 + 1;
+            for (size_t cut = 0; cut < full.size(); cut += step) {
+                const std::vector<uint8_t> prefix(full.begin(), full.begin() + cut);
+                std::string why;
+                INFO("tile " << i << " cut at " << cut << ": " << why);
+                CHECK(agree(prefix, &why));
+                MvtTile t;
+                failed += !decodeMvt(prefix.data(), prefix.size(), t);
+                tried++;
+            }
         }
+        /* a cut tile is mostly refused: this is a test of the refusals as much as of the answers */
+        CHECK(tried > 200);
+        CHECK(failed > tried / 4);
     }
-    /* a cut tile is mostly refused: this is a test of the refusals as much as of the answers */
-    CHECK(tried > 200);
-    CHECK(failed > tried / 4);
 }
 
-TEST_CASE("decodeMvt: tiles with damaged bytes give what the reference decoder gives, and do not crash")
+TEST_SUITE("damaged-bytes")
 {
-    const auto tiles = fixtureTiles();
-    if (tiles.empty())
-        return;
-    Rng rng { 0x9e3779b97f4a7c15ull };
-    size_t refused = 0, tried = 0;
-    for (size_t i = 0; i < tiles.size(); i += 4) {
-        for (int round = 0; round < 40; round++) {
-            std::vector<uint8_t> bytes = tiles[i];
-            const int damage = 1 + (int)(rng.next() % 3);
-            for (int d = 0; d < damage; d++)
-                bytes[rng.next() % bytes.size()] = (uint8_t)rng.next();
-            std::string why;
-            INFO("tile " << i << " round " << round << ": " << why);
-            CHECK(agree(bytes, &why));
-            MvtTile t;
-            refused += !decodeMvt(bytes.data(), bytes.size(), t);
-            tried++;
+    TEST_CASE("decodeMvt: tiles with damaged bytes give what the reference decoder gives, and do not crash")
+    {
+        const auto tiles = fixtureTiles();
+        if (tiles.empty())
+            return;
+        Rng rng { 0x9e3779b97f4a7c15ull };
+        size_t refused = 0, tried = 0;
+        for (size_t i = 0; i < tiles.size(); i += 4) {
+            for (int round = 0; round < 40; round++) {
+                std::vector<uint8_t> bytes = tiles[i];
+                const int damage = 1 + (int)(rng.next() % 3);
+                for (int d = 0; d < damage; d++)
+                    bytes[rng.next() % bytes.size()] = (uint8_t)rng.next();
+                std::string why;
+                INFO("tile " << i << " round " << round << ": " << why);
+                CHECK(agree(bytes, &why));
+                MvtTile t;
+                refused += !decodeMvt(bytes.data(), bytes.size(), t);
+                tried++;
+            }
         }
+        CHECK(tried > 200);
+        /* some of the damage is refused and some is not seen: both are the reference's answer, which is what is checked */
+        CHECK(refused > 0);
+        CHECK(refused < tried);
     }
-    CHECK(tried > 200);
-    /* some of the damage is refused and some is not seen: both are the reference's answer, which is what is checked */
-    CHECK(refused > 0);
-    CHECK(refused < tried);
 }
 
-TEST_CASE("decodeMvt: damage in the geometry and the tags, where the decoder reads counts, is what the reference decoder gives")
+TEST_SUITE("damaged-counts")
 {
-    const auto tiles = fixtureTiles();
-    if (tiles.empty())
-        return;
-    /* the bytes that follow a tile's first feature header are geometry commands and tags: counts that a flipped bit makes huge */
-    Rng rng { 0x2545f4914f6cdd1dull };
-    for (size_t i = 0; i < tiles.size(); i += 6) {
-        for (int round = 0; round < 60; round++) {
-            std::vector<uint8_t> bytes = tiles[i];
-            const size_t at = rng.next() % bytes.size();
-            bytes[at] ^= (uint8_t)(1u << (rng.next() % 8));
-            std::string why;
-            INFO("tile " << i << " byte " << at << ": " << why);
-            CHECK(agree(bytes, &why));
+    TEST_CASE("decodeMvt: damage in the geometry and the tags, where the decoder reads counts, is what the reference decoder gives")
+    {
+        const auto tiles = fixtureTiles();
+        if (tiles.empty())
+            return;
+        /* the bytes that follow a tile's first feature header are geometry commands and tags: counts that a flipped bit makes huge */
+        Rng rng { 0x2545f4914f6cdd1dull };
+        for (size_t i = 0; i < tiles.size(); i += 6) {
+            for (int round = 0; round < 60; round++) {
+                std::vector<uint8_t> bytes = tiles[i];
+                const size_t at = rng.next() % bytes.size();
+                bytes[at] ^= (uint8_t)(1u << (rng.next() % 8));
+                std::string why;
+                INFO("tile " << i << " byte " << at << ": " << why);
+                CHECK(agree(bytes, &why));
+            }
         }
     }
 }

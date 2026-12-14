@@ -132,7 +132,7 @@ ctest --test-dir build --output-on-failure
 | `commit-msg` | 标题是 `<type>(<scope>): <说明>`（type 是 feat、fix、docs、refactor、test、chore、style、perf，只有 docs 可以没有 scope），全文只用英文（ASCII），没有 `Change-Id`；规则在 `tools/check_commit_msg.sh` |
 | `pre-push` | 跑 `tools/check.sh`，也就是 CI 的全部检查 |
 
-`tools/check.sh` 分阶段，CI 的每个任务只跑其中一个阶段，所以本地通过就等于 CI 通过：
+`tools/check.sh` 分阶段，CI 的每个任务跑其中的一个或几个阶段（`lint` 是 commits 和 format；`build` 是 release、minimal 和 embedded；`test` 阶段不单独占任务，因为 coverage 的构建和它一样），所以本地通过就等于 CI 通过：
 
 ```sh
 tools/check.sh                  # 全部阶段
@@ -145,10 +145,10 @@ tools/check.sh format test      # 只跑点名的阶段
 | `format` | clang-format 和 cmake-format（`tools/code_format.sh --check`） |
 | `test` | `-Werror` 构建并跑测试 |
 | `release` | 同上，优化构建（有些警告优化之后才出现，比如 maybe-uninitialized） |
-| `sanitize` | 同上，AddressSanitizer 加 UndefinedBehaviorSanitizer（`-DMAPTILE_SANITIZE=ON`） |
+| `sanitize` | 同上，AddressSanitizer 加 UndefinedBehaviorSanitizer（`-DMAPTILE_SANITIZE=ON`）；`damaged-*` 三组损坏输入的测试各是一个 ctest，ctest -j 让它们并行跑（它们占了大半时间，在 coverage 里也覆盖解码器的 13 行出错分支，所以各阶段都跑） |
 | `minimal` | 同上，不带 zlib 和 sqlite3 |
 | `embedded` | 库和命令行工具按小设备的方式构建：不带异常和 RTTI，没有日志代码（`MAPTILE_LOG_LEVEL=0`），按体积优化；测试要异常（doctest），所以这一阶段不跑测试 |
-| `coverage` | 用 gcc 的计数器构建并跑测试，gcovr 数跑到的行：全部代码至少 90%，每个文件至少 80%（`tools/check_coverage.py`）；报告在 `build/coverage/report/index.html`。范围是 `src/`、`include/`、`backends/soft`、`backends/svg` 和命令行工具；LVGL 后端要 LVGL，由用到它的应用来测 |
+| `coverage` | 用 gcc 的计数器构建并跑测试gcovr 数跑到的行：全部代码至少 90%，每个文件至少 80%（`tools/check_coverage.py`）；报告在 `build/coverage/report/index.html`。范围是 `src/`、`include/`、`backends/soft`、`backends/svg` 和命令行工具；LVGL 后端要 LVGL，由用到它的应用来测 |
 | `tools` | Python 工具的测试（`tests/tools`） |
 
 每个阶段都会跑完，最后汇总哪些没过；缺的工具会报错并给出安装命令，不会悄悄跳过。构建放在 `build/<阶段>`，再跑只编改过的。需要跳过一次钩子时用 `git push --no-verify`。

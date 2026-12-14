@@ -27,7 +27,16 @@ if(MAPTILE_TOOLS)
 endif()
 target_compile_options(
   maptile_tests PRIVATE -Wall -Wextra $<$<BOOL:${MAPTILE_WERROR}>:-Werror>)
+# The tests of damaged tiles (the suites damaged-*,
+# tests/test_mvt_equivalence.cpp) take most of the time, so each is a test of
+# its own: ctest -j runs them in parallel with the rest
 add_test(
   NAME maptile_tests
-  COMMAND maptile_tests
+  COMMAND maptile_tests --test-suite-exclude=damaged-*
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+foreach(suite damaged-cut damaged-bytes damaged-counts)
+  add_test(
+    NAME maptile_tests_${suite}
+    COMMAND maptile_tests --test-suite=${suite}
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endforeach()

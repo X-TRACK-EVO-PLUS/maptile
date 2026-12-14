@@ -253,6 +253,31 @@ bool Style::loadString(const char* text, size_t size)
             if (!ld.colorRef(j.get("color"), where, l.color) || !ld.colorRef(j.get("halo"), where, l.halo)
                 || !ld.stops(j.get("size"), where, l.size) || !ld.filter(j.get("filter"), where, l.filter))
                 return (_error = ld.err), false;
+            l.iconSize.constant = 14;
+            if (const Json* v = j.get("icon")) {
+                if (!v->isStr() || v->s.empty())
+                    return (_error = where + ": \"icon\" must be a name, a string that is not empty"), false;
+                l.icon = v->s;
+            }
+            if (const Json* v = j.get("icon_from")) {
+                if (!v->isStr() || v->s.empty())
+                    return (_error = where + ": \"icon_from\" must be the name of a property, a string that is not empty"), false;
+                l.iconFrom = v->s;
+            }
+            if (const Json* v = j.get("icon_only")) {
+                if (v->type != Json::BOOL)
+                    return (_error = where + ": \"icon_only\" must be true or false"), false;
+                l.iconOnly = v->b;
+            }
+            if (l.iconOnly && !l.hasIcon())
+                return (_error = where + ": \"icon_only\" needs an \"icon\" or an \"icon_from\""), false;
+            if (!ld.stops(j.get("icon_size"), where + " icon_size", l.iconSize))
+                return (_error = ld.err), false;
+            if (const Json* v = j.get("icon_color")) {
+                if (!ld.colorRef(v, where + " icon_color", l.iconColor))
+                    return (_error = ld.err), false;
+                l.iconColorSet = true;
+            }
             labels.push_back(std::move(l));
         }
     }
@@ -284,6 +309,7 @@ void Style::resolve()
     for (auto& l : _labels) {
         resolve(l.color);
         resolve(l.halo);
+        resolve(l.iconColor);
     }
 }
 

@@ -67,6 +67,17 @@ struct StyleLabel {
     int weight = 500;
     float minZoom = 0, maxZoom = 99;
     float repeat = 220; /* pixels between repeats of a line label */
+    /* An icon with the label (docs/icons-design.md). `icon` is a name written in the style, `iconFrom` the property of the feature
+     * whose value is the name; when both are given the property wins, and `icon` is what a feature without that property gets. */
+    std::string icon;
+    std::string iconFrom;
+    /* No text: the feature needs no name, and `field` is not read */
+    bool iconOnly = false;
+    Stops iconSize; /* pixels */
+    ColorRef iconColor; /* the colour of the text when the style does not give one */
+    bool iconColorSet = false;
+
+    bool hasIcon() const { return !icon.empty() || !iconFrom.empty(); }
 };
 
 /*

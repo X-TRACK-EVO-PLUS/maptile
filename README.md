@@ -14,6 +14,7 @@ X-TRACK-EVO-PLUS 的地图页用它，也可以给别的产品用。
 - **可选依赖**：zlib（gzip 瓦片）和 sqlite3（MBTiles）都是可选的，没有时只是少两种数据源。样式用自带的小 JSON 解析器，没有 cJSON 依赖。
 - **同一套样式多个主题**：颜色写 `"$名字"`，运行时 `Style::setColor()` 换调色板，不用重新加载。
 - **标注**：点、线、面要素的名称，线标注沿线每隔 `repeat` 像素重复，按样式顺序抢位置，可以给界面划出禁区；文字始终水平。
+- **图标**：标注规则可以带图标，图标名写在样式里或取要素的属性值（`amenity=cafe` 就是 `cafe`），和文字一起抢位置；怎么画由画布决定，maptile 不带图标文件，见 `docs/icons-design.md`。
 - **路径规划**：`Router` 在 `.rng` 路网文件上做 A\*（骑行权重），见 `docs/routing-design.md`。
 
 ## 用法
@@ -69,6 +70,7 @@ python3 tools/fetch_region.py --id beijing --name 北京市区 --bbbike Beijing 
 | 软件 | `backends/soft` | 自己的光栅化器（纯色多边形和折线，不画文字），没有任何全局状态，每个线程一个实例；`BitmapPool` 用几个线程把瓦片画成位图，`TileStore` 让它们共用解码后的瓦片。`tools/bench_tile` 量一块瓦片的时间 |
 
 自己写后端只需实现 `Canvas` 的 6 个函数：`beginFrame`、`fill`、`stroke`、`measureText`、`drawText`、`endFrame`。
+要画图标时再实现 `measureIcon` 和 `drawIcon`，它们有默认实现（没有任何图标），不实现也能用。
 坐标都是屏幕像素，一批路径一次交给后端。
 
 ## 样式格式（schema 2）
@@ -99,6 +101,7 @@ python3 tools/fetch_region.py --id beijing --name 北京市区 --bbbike Beijing 
 - `width` / `size` / `opacity`：一个数字，或 `[[zoom, 值], ...]` 按缩放线性插值，宽度单位是像素。
 - `min_zoom`（含）/ `max_zoom`（不含）：该层的可见缩放范围。
 - `dash`、`cap`（butt / round / square）、`join`（miter / round / bevel）：线型。
+- 标注的图标：`icon`（图标名）、`icon_from`（取这个属性的值当图标名，`icon` 是没有时的默认）、`icon_only`（只画图标）、`icon_size`（像素，可随缩放）、`icon_color`（缺省取 `color`）。
 - 标注的 `weight` 是 100–900，由后端映射到字体，配合可变字体可以连续调节。
 - 颜色 `#rgb` / `#rrggbb` / `#rrggbbaa`，或 `$调色板名`。
 

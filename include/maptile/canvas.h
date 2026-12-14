@@ -82,6 +82,29 @@ public:
     virtual Vec2 measureText(const char* utf8, const TextStyle& style) = 0;
     /* Draws `utf8` centred on `center` */
     virtual void drawText(Vec2 center, const char* utf8, const TextStyle& style) = 0;
+
+    /*
+     * Icons, for a label rule that names one (docs/icons-design.md). `name` means nothing to maptile: it is the name written in the
+     * style or the value of a property of the feature ("restaurant"); what it stands for and how it is drawn is the canvas's.
+     * measureIcon() says how big the icon is when it is asked for at `size` pixels; 0 x 0 means that the canvas has no icon of that
+     * name, and the label is laid out as if it had none. drawIcon() draws it centred on `center`, in `color` (the canvas may keep the
+     * colours of an icon that has its own). The defaults know no icon, so a canvas that does not draw them needs nothing.
+     */
+    virtual Vec2 measureIcon(const char* name, float size)
+    {
+        (void)name;
+        (void)size;
+        return { 0, 0 };
+    }
+
+    virtual void drawIcon(Vec2 center, const char* name, float size, const Color& color)
+    {
+        (void)center;
+        (void)name;
+        (void)size;
+        (void)color;
+    }
+
     virtual void endFrame() = 0;
 };
 

@@ -43,7 +43,8 @@ struct RenderStats {
     int features = 0;
     int vertices = 0;
     int drawCalls = 0;
-    int labelsPlaced = 0;
+    int labelsPlaced = 0; /* places that got a text, an icon, or both */
+    int iconsPlaced = 0; /* of them, those with an icon */
 };
 
 /*

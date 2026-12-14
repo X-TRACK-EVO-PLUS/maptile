@@ -320,15 +320,24 @@ void MapRenderer::drawLayer(Canvas& canvas, const StyleLayer& layer, const std::
 void MapRenderer::drawLabels(Canvas& canvas, const std::vector<FrameTile>& tiles, const Camera& cam,
     const RenderOptions& opt)
 {
+    /* What is drawn for one place: an icon, a text, or an icon with the text under it */
     struct Placed {
-        Vec2 pos;
-        std::string text;
+        Vec2 pos; /* where the text is centred */
+        std::string text; /* empty: no text */
         TextStyle style;
+        std::string icon; /* empty: no icon */
+        Vec2 iconPos;
+        float iconSize = 0;
+        Color iconColor;
     };
 
+    /* the space between an icon and the text under it */
+    const float iconGap = 1;
     std::vector<Placed> placed;
     std::vector<Rect> boxes = opt.labelKeepOut;
     std::map<std::string, Vec2> measured;
+    std::map<std::string, Vec2> measuredIcons;
+    static const std::string none;
     const Rect screen { 2, 2, cam.viewW - 2, cam.viewH - 2 };
     const float zoom = cam.zoom;
 
@@ -340,61 +349,120 @@ void MapRenderer::drawLabels(Canvas& canvas, const std::vector<FrameTile>& tiles
         ts.halo = sl.halo.value;
         ts.size = sl.size.at(zoom);
         ts.weight = sl.weight;
-        if (ts.size < 4)
+        if (!sl.iconOnly && ts.size < 4)
             continue;
+        /* an icon that is too small to see is no icon: the text goes on alone, and a rule of icons only has nothing to draw */
+        const float iconPx = sl.iconSize.at(zoom);
+        const bool iconsOn = sl.hasIcon() && iconPx >= 4;
+        if (sl.iconOnly && !iconsOn)
+            continue;
+        const Color iconColor = sl.iconColorSet ? sl.iconColor.value : sl.color.value;
         const float repeat = std::max(40.0f, sl.repeat);
 
-        auto tryPlace = [&](const std::string& text, Vec2 p) {
+        auto tryPlace = [&](const std::string& text, const std::string& iconName, Vec2 p) {
             if ((int)placed.size() >= opt.maxLabels)
                 return;
             if (p.x < screen.x0 || p.x > screen.x1 || p.y < screen.y0 || p.y > screen.y1)
                 return;
-            char key[16];
-            std::snprintf(key, sizeof key, "|%g|%d", ts.size, ts.weight);
-            auto mi = measured.find(text + key);
-            if (mi == measured.end())
-                mi = measured.insert(std::make_pair(text + key, canvas.measureText(text.c_str(), ts))).first;
-            Vec2 sz = mi->second;
+            /* the icon, if the canvas has it: it is centred on the point, and the text goes under it. The icon of the style is the
+             * default: it is what a feature gets when the canvas has no icon of the name that the feature gives */
+            auto measureIcon = [&](const std::string& name) {
+                char ikey[16];
+                std::snprintf(ikey, sizeof ikey, "|%g", iconPx);
+                auto ii = measuredIcons.find(name + ikey);
+                if (ii == measuredIcons.end())
+                    ii = measuredIcons.insert(std::make_pair(name + ikey, canvas.measureIcon(name.c_str(), iconPx))).first;
+                return ii->second.x > 0 && ii->second.y > 0 ? ii->second : Vec2 { 0, 0 };
+            };
+            Vec2 isz { 0, 0 };
+            const std::string* iconUsed = &iconName;
+            if (iconsOn && !iconName.empty()) {
+                isz = measureIcon(iconName);
+                if (isz.x <= 0 && !sl.icon.empty() && iconName != sl.icon) {
+                    isz = measureIcon(sl.icon);
+                    iconUsed = &sl.icon;
+                }
+            }
+            const bool icon = isz.x > 0;
+            if (sl.iconOnly && !icon)
+                return;
+            Vec2 sz { 0, 0 };
+            if (!sl.iconOnly) {
+                char key[16];
+                std::snprintf(key, sizeof key, "|%g|%d", ts.size, ts.weight);
+                auto mi = measured.find(text + key);
+                if (mi == measured.end())
+                    mi = measured.insert(std::make_pair(text + key, canvas.measureText(text.c_str(), ts))).first;
+                sz = mi->second;
+            }
+            Vec2 textPos = p;
             Rect box { p.x - sz.x / 2 - 2, p.y - sz.y / 2 - 1, p.x + sz.x / 2 + 2, p.y + sz.y / 2 + 1 };
+            if (icon) {
+                const Rect ib { p.x - isz.x / 2, p.y - isz.y / 2, p.x + isz.x / 2, p.y + isz.y / 2 };
+                box = { ib.x0 - 2, ib.y0 - 1, ib.x1 + 2, ib.y1 + 1 };
+                if (!sl.iconOnly) {
+                    textPos = { p.x, ib.y1 + iconGap + sz.y / 2 };
+                    box.x0 = std::min(box.x0, textPos.x - sz.x / 2 - 2);
+                    box.x1 = std::max(box.x1, textPos.x + sz.x / 2 + 2);
+                    box.y1 = std::max(box.y1, textPos.y + sz.y / 2 + 1);
+                }
+            }
             if (box.x0 < 0 || box.y0 < 0 || box.x1 > cam.viewW || box.y1 > cam.viewH)
                 return;
             for (const Rect& b : boxes)
                 if (box.intersects(b))
                     return;
-            for (const Placed& o : placed) {
-                if (o.text == text) {
-                    float dx = o.pos.x - p.x, dy = o.pos.y - p.y;
-                    if (dx * dx + dy * dy < repeat * repeat * 0.5f)
-                        return;
+            /* a name that is already on the screen near here is not written again; icons are not thinned out, a street full of
+             * restaurants has an icon for each */
+            if (!sl.iconOnly) {
+                for (const Placed& o : placed) {
+                    if (o.text == text) {
+                        float dx = o.pos.x - textPos.x, dy = o.pos.y - textPos.y;
+                        if (dx * dx + dy * dy < repeat * repeat * 0.5f)
+                            return;
+                    }
                 }
             }
             boxes.push_back(box);
-            placed.push_back({ p, text, ts });
+            Placed pl;
+            pl.pos = textPos;
+            pl.text = sl.iconOnly ? std::string() : text;
+            pl.style = ts;
+            if (icon) {
+                pl.icon = *iconUsed;
+                pl.iconPos = p;
+                pl.iconSize = iconPx;
+                pl.iconColor = iconColor;
+            }
+            placed.push_back(std::move(pl));
         };
-
         for (const FrameTile& ft : tiles) {
             const MvtLayer* ml = ft.tile->find(sl.source);
             if (!ml)
                 continue;
-            int field = ml->keyIndex(sl.field.c_str());
-            if (field < 0)
+            const int field = sl.iconOnly ? -1 : ml->keyIndex(sl.field.c_str());
+            if (!sl.iconOnly && field < 0)
                 continue;
+            const int iconKey = iconsOn && !sl.iconFrom.empty() ? ml->keyIndex(sl.iconFrom.c_str()) : -1;
             FilterMatcher match(*ml, sl.filter);
             if (match.impossible)
                 continue;
             const float inv = 1.0f / (float)ml->extent;
             const Matrix m = ft.toScreen * Matrix::scale(inv, inv);
             for (const MvtFeature& f : ml->features) {
-                const std::string& text = ml->text(f, field);
-                if (text.empty() || !match(*ml, f))
+                const std::string& text = sl.iconOnly ? none : ml->text(f, field);
+                if ((!sl.iconOnly && text.empty()) || !match(*ml, f))
                     continue;
+                /* the name of the icon: the property of the feature, else the one in the style */
+                const std::string& named = iconKey >= 0 ? ml->text(f, iconKey) : none;
+                const std::string& iconName = named.empty() ? sl.icon : named;
                 if (!transformedBounds(m, f.minX, f.minY, f.maxX, f.maxY).intersects(screen))
                     continue;
                 if (f.type == MvtFeature::POINT) {
                     uint32_t a = ml->partBegin(f.part0);
-                    tryPlace(text, m.apply({ (float)ml->points[a].x, (float)ml->points[a].y }));
+                    tryPlace(text, iconName, m.apply({ (float)ml->points[a].x, (float)ml->points[a].y }));
                 } else if (f.type == MvtFeature::POLYGON) {
-                    tryPlace(text, m.apply({ (f.minX + f.maxX) * 0.5f, (f.minY + f.maxY) * 0.5f }));
+                    tryPlace(text, iconName, m.apply({ (f.minX + f.maxX) * 0.5f, (f.minY + f.maxY) * 0.5f }));
                 } else if (f.type == MvtFeature::LINE) {
                     for (uint32_t p = f.part0; p < f.part0 + f.partN; p++) {
                         uint32_t a = ml->partBegin(p), b = ml->partEnd(p);
@@ -423,7 +491,7 @@ void MapRenderer::drawLabels(Canvas& canvas, const std::vector<FrameTile>& tiles
                                 float seg = std::sqrt(dx * dx + dy * dy);
                                 if (acc + seg >= s && seg > 0) {
                                     float t = (s - acc) / seg;
-                                    tryPlace(text, { line[i - 1].x + dx * t, line[i - 1].y + dy * t });
+                                    tryPlace(text, iconName, { line[i - 1].x + dx * t, line[i - 1].y + dy * t });
                                     break;
                                 }
                                 acc += seg;
@@ -434,9 +502,17 @@ void MapRenderer::drawLabels(Canvas& canvas, const std::vector<FrameTile>& tiles
             }
         }
     }
-    for (const Placed& p : placed)
-        canvas.drawText(p.pos, p.text.c_str(), p.style);
+    int icons = 0;
+    for (const Placed& p : placed) {
+        if (!p.icon.empty()) {
+            canvas.drawIcon(p.iconPos, p.icon.c_str(), p.iconSize, p.iconColor);
+            icons++;
+        }
+        if (!p.text.empty())
+            canvas.drawText(p.pos, p.text.c_str(), p.style);
+    }
     _stats.labelsPlaced = (int)placed.size();
+    _stats.iconsPlaced = icons;
 }
 
 } // namespace MapTile

@@ -56,6 +56,21 @@ namespace {
         return out;
     }
 
+    /* the same for the value of an attribute, which is in double quotes */
+    std::string escapeAttr(const char* t)
+    {
+        std::string out;
+        for (const char* c = t; *c; c++) {
+            if (*c == '"')
+                out += "&quot;";
+            else if (*c == '&' || *c == '<' || *c == '>')
+                out += escape(std::string(1, *c).c_str());
+            else
+                out += *c;
+        }
+        return out;
+    }
+
     /* CJK text is about one em wide per character, Latin about half */
     float textWidth(const char* t, float size)
     {
@@ -133,6 +148,18 @@ void SvgCanvas::drawText(Vec2 c, const char* utf8, const TextStyle& st)
         _svg += " paint-order=\"stroke\" stroke=\"" + rgb(st.halo) + "\" stroke-width=\"" + num(st.size * 0.25f)
             + "\" stroke-linejoin=\"round\"";
     _svg += ">" + escape(utf8) + "</text>\n";
+}
+
+Vec2 SvgCanvas::measureIcon(const char*, float size)
+{
+    return { size, size };
+}
+
+void SvgCanvas::drawIcon(Vec2 c, const char* name, float size, const Color& color)
+{
+    _svg += "<g data-icon=\"" + escapeAttr(name) + "\"><rect x=\"" + num(c.x - size / 2) + "\" y=\"" + num(c.y - size / 2)
+        + "\" width=\"" + num(size) + "\" height=\"" + num(size) + "\" rx=\"" + num(size * 0.25f) + "\" fill=\"" + rgb(color) + "\""
+        + opacity(color) + "/><title>" + escape(name) + "</title></g>\n";
 }
 
 void SvgCanvas::endFrame() { _svg += "</svg>\n"; }

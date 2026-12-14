@@ -113,7 +113,7 @@ static void toUart(MapTile::LogLevel level, const char* message, void*) { uart_p
 MapTile::setLogHandler(toUart, nullptr);   // 启动时设，在线程开始之前
 MapTile::setLogLevel(MapTile::LogLevel::Warn); // 缺省就是 Warn
 ```
-Error 是让一次调用失败的故障（文件读不了、瓦片解不开、没内存），Warn 是库绕过去的故障（关闭文件失败、路径状态表超过预算），Info 和 Debug 留给查问题。瓦片不在数据里（没有路网的地方）是正常情况，不记。每条消息在栈上格式化，最长 `MAPTILE_LOG_BUFFER`（160）字节；编译时定义 `MAPTILE_LOG_LEVEL`（0 到 4）可以把低于它的调用连同格式串一起从二进制里去掉。命令行工具把消息写到 stderr（`tools/tool_log.h`）。
+细节、系统调用的检查和内存数字见 `docs/05-embedded.md`。Error 是让一次调用失败的故障（文件读不了、瓦片解不开、没内存），Warn 是库绕过去的故障（关闭文件失败、路径状态表超过预算），Info 和 Debug 留给查问题。瓦片不在数据里（没有路网的地方）是正常情况，不记。每条消息在栈上格式化，最长 `MAPTILE_LOG_BUFFER`（160）字节；编译时定义 `MAPTILE_LOG_LEVEL`（0 到 4）可以把低于它的调用连同格式串一起从二进制里去掉。命令行工具把消息写到 stderr（`tools/tool_log.h`）。
 ## 构建和测试
 
 ```sh
@@ -147,6 +147,7 @@ tools/check.sh format test      # 只跑点名的阶段
 | `release` | 同上，优化构建（有些警告优化之后才出现，比如 maybe-uninitialized） |
 | `sanitize` | 同上，AddressSanitizer 加 UndefinedBehaviorSanitizer（`-DMAPTILE_SANITIZE=ON`） |
 | `minimal` | 同上，不带 zlib 和 sqlite3 |
+| `embedded` | 库和命令行工具按小设备的方式构建：不带异常和 RTTI，没有日志代码（`MAPTILE_LOG_LEVEL=0`），按体积优化；测试要异常（doctest），所以这一阶段不跑测试 |
 | `coverage` | 用 gcc 的计数器构建并跑测试，gcovr 数跑到的行：全部代码至少 90%，每个文件至少 80%（`tools/check_coverage.py`）；报告在 `build/coverage/report/index.html`。范围是 `src/`、`include/`、`backends/soft`、`backends/svg` 和命令行工具；LVGL 后端要 LVGL，由用到它的应用来测 |
 | `tools` | Python 工具的测试（`tests/tools`） |
 
@@ -156,7 +157,7 @@ tools/check.sh format test      # 只跑点名的阶段
 
 构建不用维护文件清单：库和后端是各自目录里的全部 `.cpp`（核心还有 `.c`），测试是 `tests/` 里的全部 `.cpp`，命令行工具是 `tools/` 里的每个 `.cpp`（一个文件一个程序，`maptile_svg.cpp` 的程序叫 `maptile-svg`）。加一个文件，下一次构建就会编译它。
 
-依赖：C++14 编译器；zlib、sqlite3 可选（`-DMAPTILE_WITH_ZLIB=OFF` / `-DMAPTILE_WITH_SQLITE=OFF` 关掉）。
+依赖：C++11 编译器（`-DMAPTILE_CXX_STANDARD=14` 等可以换更新的）；zlib、sqlite3 可选（`-DMAPTILE_WITH_ZLIB=OFF` / `-DMAPTILE_WITH_SQLITE=OFF` 关掉）。
 作为子项目引入时只构建核心库 `maptile::maptile`。
 
 命令行把一个视图画成 SVG：

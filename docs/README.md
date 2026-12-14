@@ -6,3 +6,4 @@
 | [02-router-refactor.md](02-router-refactor.md) | 路线规划器的重构方案：内存、迭代次数、启发式权重，附实测数据 |
 | [03-places-index.md](03-places-index.md) | 搜索索引 `places.pidx`：怎么从瓦片或 OSM 数据生成 |
 | [04-icons-design.md](04-icons-design.md) | 标注图标：样式字段、布局、`Canvas` 接口、测试 |
+| [05-embedded.md](05-embedded.md) | 在小设备上用：对编译器和运行库的要求、日志、系统调用的返回值、内存的实测和还能压的地方、现在做不到的 |

@@ -144,6 +144,8 @@ tools/check.sh format test      # 只跑点名的阶段
 
 `tests/mvt_reference.cpp` 是解码器改成流式之前的版本，原样留着，`tests/test_mvt_equivalence.cpp` 拿它和现在的解码器逐字段比较，损坏的输入也比。
 
+构建不用维护文件清单：库和后端是各自目录里的全部 `.cpp`（核心还有 `.c`），测试是 `tests/` 里的全部 `.cpp`，命令行工具是 `tools/` 里的每个 `.cpp`（一个文件一个程序，`maptile_svg.cpp` 的程序叫 `maptile-svg`）。加一个文件，下一次构建就会编译它。
+
 依赖：C++14 编译器；zlib、sqlite3 可选（`-DMAPTILE_WITH_ZLIB=OFF` / `-DMAPTILE_WITH_SQLITE=OFF` 关掉）。
 作为子项目引入时只构建核心库 `maptile::maptile`。
 

@@ -29,25 +29,24 @@ option(MAPTILE_WERROR "Treat warnings as errors" OFF)
 option(MAPTILE_SANITIZE
        "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
+option(MAPTILE_COVERAGE
+       "Count the lines that the tests run (gcc, for tools/check.sh coverage)"
+       OFF)
+if(MAPTILE_COVERAGE)
+  add_compile_options(--coverage -O0 -g)
+  add_link_options(--coverage)
+endif()
 if(MAPTILE_SANITIZE)
   add_compile_options(-fsanitize=address,undefined
                       -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-add_library(
-  maptile STATIC
-  src/camera.cpp
-  src/geom.cpp
-  src/json.cpp
-  src/mvt.cpp
-  src/renderer.cpp
-  src/style.cpp
-  src/tile_source.cpp
-  src/tile_store.cpp
-  src/gcj02.c
-  src/routing_graph.cpp
-  src/router.cpp)
+# The files of a library are the ones in its directory: a new file is built by
+# the next configure, and CONFIGURE_DEPENDS makes the build itself notice a file
+# that was added or removed, so that no list has to be kept
+file(GLOB MAPTILE_SOURCES CONFIGURE_DEPENDS src/*.c src/*.cpp)
+add_library(maptile STATIC ${MAPTILE_SOURCES})
 add_library(maptile::maptile ALIAS maptile)
 find_package(Threads REQUIRED)
 target_include_directories(
@@ -77,41 +76,63 @@ if(MAPTILE_WITH_SQLITE)
 endif()
 
 if(MAPTILE_BUILD_SVG)
-  add_library(maptile_svg STATIC backends/svg/svg_canvas.cpp)
+  file(GLOB MAPTILE_SVG_SOURCES CONFIGURE_DEPENDS backends/svg/*.cpp)
+  add_library(maptile_svg STATIC ${MAPTILE_SVG_SOURCES})
   target_include_directories(maptile_svg
                              PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/backends/svg)
   target_link_libraries(maptile_svg PUBLIC maptile)
-  add_executable(maptile-svg tools/maptile_svg.cpp)
-  target_link_libraries(maptile-svg PRIVATE maptile_svg)
 endif()
 
 if(MAPTILE_BUILD_SOFT)
-  add_library(
-    maptile_soft STATIC
-    backends/soft/soft_canvas.cpp backends/soft/bitmap_pool.cpp
-    backends/soft/pixel_blit.cpp)
+  file(GLOB MAPTILE_SOFT_SOURCES CONFIGURE_DEPENDS backends/soft/*.cpp)
+  add_library(maptile_soft STATIC ${MAPTILE_SOFT_SOURCES})
   target_include_directories(maptile_soft
                              PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/backends/soft)
   target_link_libraries(maptile_soft PUBLIC maptile)
+  # -O3 for the rasteriser, except in a build that measures the coverage:
+  # optimised code has lines that the counters cannot tell apart
   target_compile_options(
-    maptile_soft PRIVATE -Wall -Wextra -O3 $<$<BOOL:${MAPTILE_WERROR}>:-Werror>)
+    maptile_soft
+    PRIVATE -Wall -Wextra $<$<NOT:$<BOOL:${MAPTILE_COVERAGE}>>:-O3>
+            $<$<BOOL:${MAPTILE_WERROR}>:-Werror>)
   set_target_properties(maptile_soft PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  if(MAPTILE_TOP_LEVEL)
-    add_executable(bench_tile tools/bench_tile.cpp)
-    target_link_libraries(bench_tile PRIVATE maptile_soft)
-  endif()
-endif()
-if(MAPTILE_TOP_LEVEL)
-  add_executable(route_validate tools/route_validate.cpp)
-  target_link_libraries(route_validate PRIVATE maptile)
 endif()
 if(MAPTILE_BUILD_LVGL)
-  add_library(maptile_lvgl STATIC backends/lvgl/lvgl_canvas.cpp)
+  file(GLOB MAPTILE_LVGL_SOURCES CONFIGURE_DEPENDS backends/lvgl/*.cpp)
+  add_library(maptile_lvgl STATIC ${MAPTILE_LVGL_SOURCES})
   target_include_directories(maptile_lvgl
                              PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/backends/lvgl)
   target_link_libraries(maptile_lvgl PUBLIC maptile lvgl)
 endif()
 
+# The command-line tools: one program for each tools/*.cpp, linked with every
+# library that was built. A tool that includes the header of a backend that is
+# not built is left out. The program has the name of its file (maptile_svg.cpp
+# is maptile-svg); the target is tool_ and the name, since maptile_svg is the
+# library of the SVG backend.
+if(MAPTILE_TOP_LEVEL)
+  file(GLOB MAPTILE_TOOL_SOURCES CONFIGURE_DEPENDS tools/*.cpp)
+  foreach(source ${MAPTILE_TOOL_SOURCES})
+    get_filename_component(name ${source} NAME_WE)
+    file(READ ${source} text)
+    if(text MATCHES "svg_canvas\\.h" AND NOT TARGET maptile_svg)
+      continue()
+    endif()
+    if(text MATCHES "(soft_canvas|bitmap_pool|pixel_blit)\\.h" AND NOT TARGET
+                                                                   maptile_soft)
+      continue()
+    endif()
+    add_executable(tool_${name} ${source})
+    target_link_libraries(tool_${name} PRIVATE maptile)
+    foreach(backend maptile_svg maptile_soft)
+      if(TARGET ${backend})
+        target_link_libraries(tool_${name} PRIVATE ${backend})
+      endif()
+    endforeach()
+    string(REGEX REPLACE "^maptile_" "maptile-" program ${name})
+    set_target_properties(tool_${name} PROPERTIES OUTPUT_NAME ${program})
+  endforeach()
+endif()
 if(MAPTILE_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)

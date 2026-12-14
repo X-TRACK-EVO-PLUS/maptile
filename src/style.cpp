@@ -12,6 +12,8 @@
 namespace MapTile {
 namespace {
     /// A style file is a few KB; a size beyond this is not one, and is refused before the memory for it is asked
+    /// The background of a style that does not say one: light grey
+    const Color DEFAULT_BACKGROUND { 0xee, 0xee, 0xee, ALPHA_OPAQUE };
     const unsigned long MAX_STYLE_BYTES = 1024ul * 1024ul;
 }
 
@@ -191,7 +193,7 @@ bool Style::loadString(const char* text, size_t size)
     Loader ld(palette);
     std::string name;
     ColorRef bg;
-    bg.value = { 0xee, 0xee, 0xee, 255 };
+    bg.value = DEFAULT_BACKGROUND;
     std::vector<StyleLayer> layers;
     std::vector<StyleLabel> labels;
 

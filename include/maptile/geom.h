@@ -9,17 +9,26 @@
 
 namespace MapTile {
 
+/// pi (M_PI is POSIX, not C++, and a compiler for a small device may not define it)
+constexpr double PI = 3.14159265358979323846;
+/// Degrees to radians, and back
+constexpr double DEG_TO_RAD = PI / 180.0;
+constexpr double RAD_TO_DEG = 180.0 / PI;
+/// A colour channel is a byte; the alpha of a colour that is not see-through
+const uint8_t CHANNEL_MAX = 255;
+const uint8_t ALPHA_OPAQUE = CHANNEL_MAX;
+
 struct Vec2 {
     float x = 0;
     float y = 0;
 };
 
 struct Color {
-    uint8_t r = 0, g = 0, b = 0, a = 255;
+    uint8_t r = 0, g = 0, b = 0, a = ALPHA_OPAQUE;
 
     static Color rgb(uint32_t hex)
     {
-        return { uint8_t(hex >> 16), uint8_t(hex >> 8), uint8_t(hex), 255 };
+        return { uint8_t(hex >> 16), uint8_t(hex >> 8), uint8_t(hex), ALPHA_OPAQUE };
     }
 
     /* "#rgb", "#rrggbb" or "#rrggbbaa" */
@@ -39,7 +48,7 @@ struct Matrix {
     /* clockwise on a y-down screen, degrees */
     static Matrix rotate(float degrees)
     {
-        float r = degrees * 3.14159265358979f / 180.0f;
+        float r = degrees * (float)DEG_TO_RAD;
         float cs = std::cos(r), sn = std::sin(r);
         return { cs, sn, -sn, cs, 0, 0 };
     }

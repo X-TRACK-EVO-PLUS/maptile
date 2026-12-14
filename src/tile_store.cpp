@@ -8,7 +8,10 @@
 
 namespace MapTile {
 namespace {
-    uint64_t tileKey(int z, int x, int y) { return (uint64_t(z) << 52) | (uint64_t(x) << 26) | uint64_t(y); }
+    /* The key of a tile: the zoom, x and y in 12, 26 and 26 bits, as the coordinates of a tile of level 26 or less fit them */
+    const unsigned KEY_COORD_BITS = 26;
+
+    uint64_t tileKey(int z, int x, int y) { return (uint64_t(z) << (2 * KEY_COORD_BITS)) | (uint64_t(x) << KEY_COORD_BITS) | uint64_t(y); }
 }
 
 TileStore::TileStore(TileSource& source, size_t limit)

@@ -3,14 +3,27 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "soft_canvas.h"
+#include "pixel_format.h"
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
 namespace MapTile {
 namespace {
-    constexpr float TWO_PI = 6.2831853f;
+    constexpr float TWO_PI = (float)(2 * PI);
+    /* The accumulation buffer has a row of this many cells more than the picture, for the cells that a line that ends at the edge
+     * writes to */
+    constexpr int ACC_MARGIN = 20;
+    /* Lengths below this are not lengths: a segment of no length has no direction */
+    constexpr float LENGTH_EPSILON = 1e-6f;
+    /* Where a dash is done, in pixels */
+    constexpr float DASH_EPSILON = 1e-4f;
+    /* The cosine of the angle (about 14 degrees) up to which two segments of a line meet without a disc on the corner */
+    constexpr float SMOOTH_JOIN_COS = 0.97f;
+    /* The bit of the weights, as in mixChannel: the coverage of a pixel is 0..255 */
+    constexpr int ROUNDING = 128;
 
     /* the next whole number up from one that is not negative (the library's ceil is a call on the CPU of the board) */
     inline int ceilPos(float v)
@@ -22,14 +35,15 @@ namespace {
     /* a colour channel moved towards `src` by k/255, exactly: (dst*(255-k) + src*k) / 255 rounded, with no division */
     inline int mixChannel(int dst, int src, int k)
     {
-        const int t = dst * (255 - k) + src * k + 128;
+        const int t = dst * (argb::CHANNEL_MAX - k) + src * k + ROUNDING;
         return (t + (t >> 8)) >> 8;
     }
 
     inline uint32_t mixPixel(uint32_t d, int sr, int sg, int sb, int k)
     {
-        return 0xFF000000u | ((uint32_t)mixChannel((d >> 16) & 255, sr, k) << 16) | ((uint32_t)mixChannel((d >> 8) & 255, sg, k) << 8)
-            | (uint32_t)mixChannel(d & 255, sb, k);
+        return argb::OPAQUE | ((uint32_t)mixChannel((d >> argb::RED_SHIFT) & argb::CHANNEL_MASK, sr, k) << argb::RED_SHIFT)
+            | ((uint32_t)mixChannel((d >> argb::GREEN_SHIFT) & argb::CHANNEL_MASK, sg, k) << argb::GREEN_SHIFT)
+            | (uint32_t)mixChannel(d & argb::CHANNEL_MASK, sb, k);
     }
 } // namespace
 
@@ -44,10 +58,10 @@ SoftCanvas::SoftCanvas(uint32_t* pixels, int width, int height, int strideBytes)
     , _bufW(std::min(width, MAX_WIDTH))
     , _bufH(height)
 {
-    _accStride = _bufW + 20;
+    _accStride = _bufW + ACC_MARGIN;
     _acc.assign((size_t)_accStride * (size_t)std::max(_bufH, 1), 0.0f);
     _mask.assign((size_t)std::max(_bufH, 1), 0u);
-    _minRow = 1 << 30;
+    _minRow = INT_MAX;
     _maxRow = -1;
 }
 
@@ -55,7 +69,7 @@ void SoftCanvas::beginFrame(float width, float height, const Color& background)
 {
     _w = std::min(_bufW, ceilPos(std::max(width, 0.0f)));
     _h = std::min(_bufH, ceilPos(std::max(height, 0.0f)));
-    const uint32_t px = 0xFF000000u | ((uint32_t)background.r << 16) | ((uint32_t)background.g << 8) | background.b;
+    const uint32_t px = argb::OPAQUE | ((uint32_t)background.r << argb::RED_SHIFT) | ((uint32_t)background.g << argb::GREEN_SHIFT) | background.b;
     for (int y = 0; y < _h; y++) {
         uint32_t* row = _pixels + (size_t)y * _stride;
         std::fill(row, row + _w, px);
@@ -159,11 +173,11 @@ void SoftCanvas::resolve(const Color& color)
         return;
     }
     const int y0 = std::max(0, _minRow), y1 = std::min(_h, _maxRow);
-    _minRow = 1 << 30;
+    _minRow = INT_MAX;
     _maxRow = -1;
     const int alpha = color.a;
     const int sr = color.r, sg = color.g, sb = color.b;
-    const uint32_t solid = 0xFF000000u | ((uint32_t)sr << 16) | ((uint32_t)sg << 8) | (uint32_t)sb;
+    const uint32_t solid = argb::OPAQUE | ((uint32_t)sr << argb::RED_SHIFT) | ((uint32_t)sg << argb::GREEN_SHIFT) | (uint32_t)sb;
     /* a run of pixels with one coverage */
     auto span = [&](uint32_t* row, int x0, int x1, float sum) {
         if (x1 <= x0) {
@@ -173,7 +187,7 @@ void SoftCanvas::resolve(const Color& color)
         if (k <= 0) {
             return;
         }
-        if (k >= 255) {
+        if (k >= argb::CHANNEL_MAX) {
             int x = x0;
 #if defined(__ARM_NEON)
             const uint32x4_t v = vdupq_n_u32(solid);
@@ -230,7 +244,7 @@ void SoftCanvas::resolve(const Color& color)
                 px.val[1] = vshrn_n_u16(vaddq_u16(t, vshrq_n_u16(t, 8)), 8);
                 t = vaddq_u16(vmlal_u8(vmull_u8(px.val[2], ik), vdup_n_u8((uint8_t)sr), k), round);
                 px.val[2] = vshrn_n_u16(vaddq_u16(t, vshrq_n_u16(t, 8)), 8);
-                px.val[3] = vdup_n_u8(255);
+                px.val[3] = vdup_n_u8(argb::CHANNEL_MAX);
                 vst4_u8((uint8_t*)(row + x), px);
             }
 #endif
@@ -264,7 +278,7 @@ void SoftCanvas::quad(Vec2 a, Vec2 b, float h)
 {
     const float dx = b.x - a.x, dy = b.y - a.y;
     const float len = std::sqrt(dx * dx + dy * dy);
-    if (len < 1e-6f) {
+    if (len < LENGTH_EPSILON) {
         return;
     }
     const float nx = -dy / len * h, ny = dx / len * h;
@@ -311,7 +325,7 @@ void SoftCanvas::strokeRun(const Vec2* p, int n, bool closed, const LineStyle& s
         if (s.cap == Cap::SQUARE && (first || last)) {
             Vec2 a2 = a, b2 = b;
             const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
-            if (len > 1e-6f) {
+            if (len > LENGTH_EPSILON) {
                 if (first) {
                     a2 = { a.x - dx / len * h, a.y - dy / len * h };
                 }
@@ -331,7 +345,7 @@ void SoftCanvas::strokeRun(const Vec2* p, int n, bool closed, const LineStyle& s
             const Vec2& c = p[(i + 2) % n];
             const float ax = b.x - a.x, ay = b.y - a.y, bx = c.x - b.x, by = c.y - b.y;
             const float la = std::sqrt(ax * ax + ay * ay), lb = std::sqrt(bx * bx + by * by);
-            if (la < 1e-6f || lb < 1e-6f || (ax * bx + ay * by) / (la * lb) < 0.97f) {
+            if (la < LENGTH_EPSILON || lb < LENGTH_EPSILON || (ax * bx + ay * by) / (la * lb) < SMOOTH_JOIN_COS) {
                 disc(b, h);
             }
         }
@@ -378,7 +392,7 @@ void SoftCanvas::stroke(const PathBatch& paths, const LineStyle& s)
             const Vec2 from = p[i], to = p[(i + 1) % n];
             const float total = std::hypot(to.x - from.x, to.y - from.y);
             float len = total;
-            while (len > 1e-4f) {
+            while (len > DASH_EPSILON) {
                 const float step = std::min(len, left);
                 const float t = (total - len + step) / total;
                 const Vec2 q = { from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t };
@@ -387,7 +401,7 @@ void SoftCanvas::stroke(const PathBatch& paths, const LineStyle& s)
                 }
                 len -= step;
                 left -= step;
-                if (left <= 1e-4f) {
+                if (left <= DASH_EPSILON) {
                     if (on && _tmp.size() >= 2) {
                         strokeRun(_tmp.data(), (int)_tmp.size(), false, s);
                     }

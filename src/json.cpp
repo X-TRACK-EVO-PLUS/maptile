@@ -10,6 +10,17 @@
 namespace MapTile {
 
 namespace {
+    /* UTF-8 (RFC 3629): the code points that take 1, 2, 3 and 4 bytes, the top bits of the first byte of each, and of the others */
+    const unsigned UTF8_2_BYTE_FROM = 0x80;
+    const unsigned UTF8_3_BYTE_FROM = 0x800;
+    const unsigned UTF8_4_BYTE_FROM = 0x10000;
+    const unsigned UTF8_LEAD_2 = 0xc0, UTF8_LEAD_3 = 0xe0, UTF8_LEAD_4 = 0xf0;
+    const unsigned UTF8_CONTINUATION = 0x80;
+    const unsigned UTF8_PAYLOAD = 0x3f;
+    /* UTF-16 (RFC 2781): a high surrogate (10 bits) and a low one (10 bits) make a code point beyond the first 65536 */
+    const unsigned SURROGATE_HIGH_FROM = 0xd800;
+    const unsigned SURROGATE_LOW_FROM = 0xdc00;
+    const unsigned SURROGATE_BITS = 10;
 
     struct Parser {
         const char* p;
@@ -47,20 +58,20 @@ namespace {
 
         static void utf8(std::string& out, unsigned cp)
         {
-            if (cp < 0x80) {
+            if (cp < UTF8_2_BYTE_FROM) {
                 out += (char)cp;
-            } else if (cp < 0x800) {
-                out += (char)(0xc0 | (cp >> 6));
-                out += (char)(0x80 | (cp & 0x3f));
-            } else if (cp < 0x10000) {
-                out += (char)(0xe0 | (cp >> 12));
-                out += (char)(0x80 | ((cp >> 6) & 0x3f));
-                out += (char)(0x80 | (cp & 0x3f));
+            } else if (cp < UTF8_3_BYTE_FROM) {
+                out += (char)(UTF8_LEAD_2 | (cp >> 6));
+                out += (char)(UTF8_CONTINUATION | (cp & UTF8_PAYLOAD));
+            } else if (cp < UTF8_4_BYTE_FROM) {
+                out += (char)(UTF8_LEAD_3 | (cp >> 12));
+                out += (char)(UTF8_CONTINUATION | ((cp >> 6) & UTF8_PAYLOAD));
+                out += (char)(UTF8_CONTINUATION | (cp & UTF8_PAYLOAD));
             } else {
-                out += (char)(0xf0 | (cp >> 18));
-                out += (char)(0x80 | ((cp >> 12) & 0x3f));
-                out += (char)(0x80 | ((cp >> 6) & 0x3f));
-                out += (char)(0x80 | (cp & 0x3f));
+                out += (char)(UTF8_LEAD_4 | (cp >> 18));
+                out += (char)(UTF8_CONTINUATION | ((cp >> 12) & UTF8_PAYLOAD));
+                out += (char)(UTF8_CONTINUATION | ((cp >> 6) & UTF8_PAYLOAD));
+                out += (char)(UTF8_CONTINUATION | (cp & UTF8_PAYLOAD));
             }
         }
 
@@ -118,12 +129,12 @@ namespace {
                     unsigned cp;
                     if (!hex4(cp))
                         return fail("bad \\u escape");
-                    if (cp >= 0xd800 && cp < 0xdc00 && end - p >= 6 && p[0] == '\\' && p[1] == 'u') {
+                    if (cp >= SURROGATE_HIGH_FROM && cp < SURROGATE_LOW_FROM && end - p >= 6 && p[0] == '\\' && p[1] == 'u') {
                         p += 2;
                         unsigned lo;
                         if (!hex4(lo))
                             return fail("bad \\u escape");
-                        cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+                        cp = UTF8_4_BYTE_FROM + ((cp - SURROGATE_HIGH_FROM) << SURROGATE_BITS) + (lo - SURROGATE_LOW_FROM);
                     }
                     utf8(out, cp);
                     break;

@@ -6,6 +6,7 @@
 #define MAPTILE_ROUTING_GRAPH_H
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -13,6 +14,37 @@
 namespace MapTile {
 
 /* On-disk structures (packed, little-endian) */
+/// The coordinates of a node are degrees times this
+static const double RNG_COORD_SCALE = 1e7;
+/// A unit of a coordinate, in degrees (written out, since x * 1e-7 is not always the same double as x / 1e7)
+static const double RNG_UNIT_DEGREES = 1e-7;
+/// RngNode::firstEdge of a node that has no edges
+static const uint32_t RNG_NO_EDGE = UINT32_MAX;
+/// RngEdge::nextEdge of the last edge of a node
+static const uint16_t RNG_LAST_EDGE = UINT16_MAX;
+/// A tile index is stored in 16 bits
+static const int RNG_MAX_TILE_INDEX = UINT16_MAX;
+
+/// Road classes, bicycle access and surfaces, as the flags of an edge say them
+enum RngRoadClass {
+    RNG_ROAD_MOTORWAY = 0, ///< the router does not use it
+    RNG_ROAD_TRUNK = 1,
+    RNG_ROAD_PRIMARY = 2,
+    RNG_ROAD_SECONDARY = 3,
+    RNG_ROAD_TERTIARY = 4,
+    RNG_ROAD_RESIDENTIAL = 5,
+    RNG_ROAD_CYCLEWAY = 6,
+    RNG_ROAD_PATH = 7,
+    RNG_ROAD_CLASS_COUNT = 8,
+};
+
+enum RngSurface { RNG_SURFACE_PAVED = 0,
+    RNG_SURFACE_UNPAVED = 1,
+    RNG_SURFACE_GRAVEL = 2 };
+
+enum RngBicycleAccess { RNG_BICYCLE_NO = 0, ///< the router does not use the edge
+    RNG_BICYCLE_DESIGNATED = 3 };
+
 /// The first four bytes of a routing tile
 static const char RNG_MAGIC[4] = { 'R', 'N', 'G', '1' };
 
@@ -52,20 +84,28 @@ struct RngBorderNode {
 };
 
 /* Edge flag accessors */
-inline bool edgeIsOneway(uint16_t flags) { return (flags & 0x1) != 0; }
+/* The place of each field in the flags of an edge */
+static const unsigned EDGE_ONEWAY_BIT = 0;
+static const unsigned EDGE_ROAD_CLASS_SHIFT = 1, EDGE_ROAD_CLASS_MASK = 0x7; // 3 bits
+static const unsigned EDGE_SURFACE_SHIFT = 4, EDGE_SURFACE_MASK = 0x3; // 2 bits
+static const unsigned EDGE_BRIDGE_BIT = 6;
+static const unsigned EDGE_TUNNEL_BIT = 7;
+static const unsigned EDGE_BICYCLE_SHIFT = 8, EDGE_BICYCLE_MASK = 0x3; // 2 bits
 
-inline int edgeRoadClass(uint16_t flags) { return (flags >> 1) & 0x7; }
+inline bool edgeIsOneway(uint16_t flags) { return (flags & (1u << EDGE_ONEWAY_BIT)) != 0; }
 
-inline int edgeSurface(uint16_t flags) { return (flags >> 4) & 0x3; }
+inline int edgeRoadClass(uint16_t flags) { return (flags >> EDGE_ROAD_CLASS_SHIFT) & EDGE_ROAD_CLASS_MASK; }
 
-inline bool edgeIsBridge(uint16_t flags) { return (flags & (1 << 6)) != 0; }
+inline int edgeSurface(uint16_t flags) { return (flags >> EDGE_SURFACE_SHIFT) & EDGE_SURFACE_MASK; }
 
-inline bool edgeIsTunnel(uint16_t flags) { return (flags & (1 << 7)) != 0; }
+inline bool edgeIsBridge(uint16_t flags) { return (flags & (1u << EDGE_BRIDGE_BIT)) != 0; }
 
-inline int edgeBicycleAccess(uint16_t flags) { return (flags >> 8) & 0x3; }
+inline bool edgeIsTunnel(uint16_t flags) { return (flags & (1u << EDGE_TUNNEL_BIT)) != 0; }
+
+inline int edgeBicycleAccess(uint16_t flags) { return (flags >> EDGE_BICYCLE_SHIFT) & EDGE_BICYCLE_MASK; }
 
 /* The router will not use an edge of a motorway or one that bicycles may not enter (see edgeCost() in router.cpp) */
-inline bool edgeIsRideable(uint16_t flags) { return edgeBicycleAccess(flags) != 0 && edgeRoadClass(flags) != 0; }
+inline bool edgeIsRideable(uint16_t flags) { return edgeBicycleAccess(flags) != RNG_BICYCLE_NO && edgeRoadClass(flags) != RNG_ROAD_MOTORWAY; }
 
 /**
  * A loaded tile block.

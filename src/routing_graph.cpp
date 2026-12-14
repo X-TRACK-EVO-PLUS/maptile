@@ -202,11 +202,11 @@ void RoutingGraph::evictIfNeeded(size_t incoming)
 static bool hasRideableEdge(const TileBlock* block, uint32_t node)
 {
     uint32_t k = block->nodes[node].firstEdge;
-    while (k != 0xFFFFFFFF && k < (uint32_t)block->edges.size()) {
+    while (k != RNG_NO_EDGE && k < (uint32_t)block->edges.size()) {
         const RngEdge& e = block->edges[k];
         if (edgeIsRideable(e.flags))
             return true;
-        if (e.nextEdge == 0xFFFF)
+        if (e.nextEdge == RNG_LAST_EDGE)
             break;
         k += e.nextEdge;
     }

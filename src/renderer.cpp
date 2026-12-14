@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 namespace MapTile {
 
@@ -14,6 +15,9 @@ namespace {
     /* The suffix of the key of a measured text: "|" and a size (a %g of a double is at most 13 characters), "|" and a weight (an
      * int is at most 11): a key that is cut short would give the size of one text to another */
     const size_t KEY_BYTES = 32;
+    /* The start of a search for the smallest and the largest: every number is below the one and above the other */
+    const float FLOAT_MAX = std::numeric_limits<float>::max();
+    const double DBL_LIMIT = std::numeric_limits<double>::max();
 
     /* A style filter bound to one tile layer: each value of the layer is
      * tested once, so matching a feature is a few array lookups. */
@@ -77,7 +81,7 @@ namespace {
         uint32_t a = layer.partBegin(part), b = layer.partEnd(part);
         batch.begin();
         Vec2 last {}, v {};
-        float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
+        float minX = FLOAT_MAX, minY = FLOAT_MAX, maxX = -FLOAT_MAX, maxY = -FLOAT_MAX;
         bool dropped = false;
         for (uint32_t i = a; i < b; i++) {
             v = m.apply({ (float)layer.points[i].x, (float)layer.points[i].y });
@@ -145,7 +149,7 @@ std::vector<MapRenderer::FrameTile> MapRenderer::collectTiles(const Camera& cam,
     const float pad = 24;
     Vec2 corners[4] = { { -pad, -pad }, { cam.viewW + pad, -pad }, { cam.viewW + pad, cam.viewH + pad },
         { -pad, cam.viewH + pad } };
-    double minX = 1e30, minY = 1e30, maxX = -1e30, maxY = -1e30;
+    double minX = DBL_LIMIT, minY = DBL_LIMIT, maxX = -DBL_LIMIT, maxY = -DBL_LIMIT;
     for (const Vec2& c : corners) {
         WorldPos w = cam.toWorld(c);
         minX = std::min(minX, w.x);
@@ -222,7 +226,7 @@ std::vector<TileId> MapRenderer::uncachedTiles(const Camera& cam)
 
 float MapRenderer::bitmapPixels(int level, float zoom)
 {
-    return (float)(256.0 * std::exp2((double)zoom - (double)level));
+    return (float)(TILE_PIXELS * std::exp2((double)zoom - (double)level));
 }
 
 bool MapRenderer::drawBitmapTile(Canvas& canvas, int level, int x, int y, float zoom, int bleed, const RenderOptions& opt)

@@ -7,28 +7,32 @@
 
 namespace MapTile {
 
-static const double PI = 3.14159265358979323846;
+/* The latitude where the Web Mercator square ends: atan(sinh(pi)) */
 static const double MAX_LAT = 85.0511287798066;
+/* The length of the equator, 2 * pi * the radius of WGS-84 (6378137 m) */
+static const double EQUATOR_METRES = 40075016.685578488;
+static const double HALF_TURN_DEGREES = 180.0;
+static const double FULL_TURN_DEGREES = 360.0;
 
 WorldPos lonLatToWorld(double lon, double lat)
 {
     lat = std::max(-MAX_LAT, std::min(MAX_LAT, lat));
-    double s = std::sin(lat * PI / 180.0);
+    double s = std::sin(lat * DEG_TO_RAD);
     WorldPos w;
-    w.x = (lon + 180.0) / 360.0;
+    w.x = (lon + HALF_TURN_DEGREES) / FULL_TURN_DEGREES;
     w.y = 0.5 - std::log((1.0 + s) / (1.0 - s)) / (4.0 * PI);
     return w;
 }
 
 void worldToLonLat(const WorldPos& w, double& lon, double& lat)
 {
-    lon = w.x * 360.0 - 180.0;
-    lat = std::atan(std::sinh(PI * (1.0 - 2.0 * w.y))) * 180.0 / PI;
+    lon = w.x * FULL_TURN_DEGREES - HALF_TURN_DEGREES;
+    lat = std::atan(std::sinh(PI * (1.0 - 2.0 * w.y))) * RAD_TO_DEG;
 }
 
 double metresPerWorldUnit(double lat)
 {
-    return 40075016.685578488 * std::cos(lat * PI / 180.0);
+    return EQUATOR_METRES * std::cos(lat * DEG_TO_RAD);
 }
 
 double Camera::metresPerPixel() const

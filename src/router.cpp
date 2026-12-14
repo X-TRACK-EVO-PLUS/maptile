@@ -3,6 +3,7 @@
  * A* routing algorithm implementation.
  */
 #include "maptile/router.h"
+#include "maptile/geom.h"
 #include "maptile/log.h"
 #include "maptile/routing_graph.h"
 #include <algorithm>
@@ -32,28 +33,39 @@ static const float CLASS_WEIGHT[] = {
     1.3f, // 7: path/track
 };
 
+/* What each kind of surface, and a designated bicycle road, does to the cost of an edge, and what a metre of climb costs in metres */
+static const float COST_UNPAVED = 1.5f;
+static const float COST_GRAVEL = 2.0f;
+static const float COST_DESIGNATED = 0.7f;
+static const float COST_PER_METRE_OF_CLIMB = 10.0f;
+/* Metres in a degree of latitude (the average, with the poles flattened in), and in a degree of longitude at the equator */
+static const double METRES_PER_DEGREE_LAT = 110574.0;
+static const double METRES_PER_DEGREE_LON_EQUATOR = 111320.0;
+/* The same, for a unit of a coordinate (1e-7 degree) */
+static const double METRES_PER_UNIT_LON_EQUATOR = 0.011132;
+
 static float edgeCost(const RngEdge& e)
 {
     int bikeAccess = edgeBicycleAccess(e.flags);
     int roadClass = edgeRoadClass(e.flags);
 
-    if (bikeAccess == 0 || roadClass == 0)
+    if (bikeAccess == RNG_BICYCLE_NO || roadClass == RNG_ROAD_MOTORWAY)
         return std::numeric_limits<float>::infinity();
 
     float base = (float)e.distance;
     base *= CLASS_WEIGHT[roadClass];
 
     int surface = edgeSurface(e.flags);
-    if (surface == 1)
-        base *= 1.5f; // unpaved
-    if (surface == 2)
-        base *= 2.0f; // gravel
+    if (surface == RNG_SURFACE_UNPAVED)
+        base *= COST_UNPAVED;
+    if (surface == RNG_SURFACE_GRAVEL)
+        base *= COST_GRAVEL;
 
     if (e.elevGain > 0)
-        base += (float)e.elevGain * 10.0f;
+        base += (float)e.elevGain * COST_PER_METRE_OF_CLIMB;
 
-    if (bikeAccess == 3)
-        base *= 0.7f; // designated
+    if (bikeAccess == RNG_BICYCLE_DESIGNATED)
+        base *= COST_DESIGNATED;
 
     return base;
 }
@@ -61,8 +73,8 @@ static float edgeCost(const RngEdge& e)
 // --- Distance between two points, metres ---
 static double metresBetween(double lon1, double lat1, double lon2, double lat2)
 {
-    double dy = (lat2 - lat1) * 110574.0;
-    double dx = (lon2 - lon1) * 111320.0 * cos((lat1 + lat2) * 0.5 * M_PI / 180.0);
+    double dy = (lat2 - lat1) * METRES_PER_DEGREE_LAT;
+    double dx = (lon2 - lon1) * METRES_PER_DEGREE_LON_EQUATOR * cos((lat1 + lat2) * 0.5 * DEG_TO_RAD);
     return sqrt(dx * dx + dy * dy);
 }
 
@@ -72,9 +84,10 @@ static double metresBetween(double lon1, double lat1, double lon2, double lat2)
 /// Coordinates are in 1e-7 degrees.
 static double straightMetres(int32_t lon1, int32_t lat1, int32_t lon2, int32_t lat2)
 {
-    double dlat = (double)(lat2 - lat1) * 0.011132; // 111320 / 1e7
-    double dlon = (double)(lon2 - lon1) * 0.011132;
-    double avgLat = (double)(lat1 + lat2) * 0.5e-7 * M_PI / 180.0;
+    const double metresPerUnit = METRES_PER_UNIT_LON_EQUATOR;
+    double dlat = (double)(lat2 - lat1) * metresPerUnit;
+    double dlon = (double)(lon2 - lon1) * metresPerUnit;
+    double avgLat = (double)(lat1 + lat2) * 0.5 * RNG_UNIT_DEGREES * DEG_TO_RAD;
     dlon *= cos(avgLat);
     return sqrt(dlat * dlat + dlon * dlon);
 }
@@ -96,6 +109,13 @@ static float borderCrossingCost(int32_t lon1, int32_t lat1, int32_t lon2, int32_
 
 namespace {
 
+/* The multiplier of the hash of a node (the odd number nearest 2^64 / the golden ratio, which spreads the bits of the key) */
+const uint64_t HASH_MULTIPLIER = 0x9E3779B97F4A7C15ull;
+/* The records that the state table has room for at first; it doubles from there */
+const size_t FIRST_CAPACITY = 4096;
+/* The search asks whether it is cancelled once in this many turns (a power of two) */
+const int CANCEL_CHECK_EVERY = 1024;
+
 struct NodeKey {
     uint16_t tileX, tileY;
     uint32_t local;
@@ -110,8 +130,8 @@ struct NodeRecord {
     uint32_t parent; // index of the record this one was reached from; the top bit is "closed"
 };
 
-const uint32_t NO_RECORD = 0x7FFFFFFFu;
-const uint32_t CLOSED_BIT = 0x80000000u;
+const uint32_t NO_RECORD = INT32_MAX;
+const uint32_t CLOSED_BIT = (uint32_t)INT32_MAX + 1u; // the top bit of 32
 
 class Mapping {
 public:
@@ -210,7 +230,7 @@ private:
     static size_t hash(const NodeKey& k)
     {
         uint64_t v = ((uint64_t)k.tileX << 48) ^ ((uint64_t)k.tileY << 32) ^ k.local;
-        v *= 0x9E3779B97F4A7C15ull;
+        v *= HASH_MULTIPLIER;
         return (size_t)(v >> 32);
     }
 
@@ -224,7 +244,7 @@ private:
 
     bool grow()
     {
-        size_t cap = _capacity ? _capacity * 2 : 4096;
+        size_t cap = _capacity ? _capacity * 2 : FIRST_CAPACITY;
         size_t slotCount = cap * 2; // load factor at most one half
         size_t bytes = cap * sizeof(NodeRecord) + slotCount * sizeof(uint32_t);
         if ((_maxBytes && bytes > _maxBytes) || cap > (size_t)CLOSED_BIT - 2) {
@@ -310,8 +330,8 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
     _graph->lonLatToTile(to.lon, to.lat, endTX, endTY);
 
     // Tile coordinates are stored in 16 bits
-    if (startTX < 0 || startTY < 0 || endTX < 0 || endTY < 0 || startTX > 0xFFFF || startTY > 0xFFFF
-        || endTX > 0xFFFF || endTY > 0xFFFF) {
+    if (startTX < 0 || startTY < 0 || endTX < 0 || endTY < 0 || startTX > RNG_MAX_TILE_INDEX || startTY > RNG_MAX_TILE_INDEX
+        || endTX > RNG_MAX_TILE_INDEX || endTY > RNG_MAX_TILE_INDEX) {
         result.status = RouteStatus::OutOfRange;
         return result;
     }
@@ -325,10 +345,10 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
         result.status = unreadable ? RouteStatus::TileUnavailable : RouteStatus::NoData;
         return result;
     }
-    int32_t fromLon = (int32_t)(from.lon * 1e7);
-    int32_t fromLat = (int32_t)(from.lat * 1e7);
-    int32_t toLon = (int32_t)(to.lon * 1e7);
-    int32_t toLat = (int32_t)(to.lat * 1e7);
+    int32_t fromLon = (int32_t)(from.lon * RNG_COORD_SCALE);
+    int32_t fromLat = (int32_t)(from.lat * RNG_COORD_SCALE);
+    int32_t toLon = (int32_t)(to.lon * RNG_COORD_SCALE);
+    int32_t toLat = (int32_t)(to.lat * RNG_COORD_SCALE);
 
     uint32_t startNode = _graph->findNearestNode(startBlock, fromLon, fromLat, true);
     uint32_t endNode = _graph->findNearestNode(endBlock, toLon, toLat, true);
@@ -338,10 +358,10 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
         return result;
     }
 
-    result.startSnapM = metresBetween(from.lon, from.lat, startBlock->nodes[startNode].lon * 1e-7,
-        startBlock->nodes[startNode].lat * 1e-7);
-    result.endSnapM = metresBetween(to.lon, to.lat, endBlock->nodes[endNode].lon * 1e-7,
-        endBlock->nodes[endNode].lat * 1e-7);
+    result.startSnapM = metresBetween(from.lon, from.lat, startBlock->nodes[startNode].lon * RNG_UNIT_DEGREES,
+        startBlock->nodes[startNode].lat * RNG_UNIT_DEGREES);
+    result.endSnapM = metresBetween(to.lon, to.lat, endBlock->nodes[endNode].lon * RNG_UNIT_DEGREES,
+        endBlock->nodes[endNode].lat * RNG_UNIT_DEGREES);
     if (_snapLimitM > 0) {
         if (result.startSnapM > _snapLimitM) {
             result.status = RouteStatus::NoNodeNearStart;
@@ -403,7 +423,7 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
     const int MAX_ITERATIONS = _maxIterations;
     while (!openSet.empty() && iterations < MAX_ITERATIONS && !outOfMemory && !tileFailed) {
         iterations++;
-        if (_cancelCheck && (iterations & 1023) == 0 && _cancelCheck(_cancelContext)) {
+        if (_cancelCheck && (iterations & (CANCEL_CHECK_EVERY - 1)) == 0 && _cancelCheck(_cancelContext)) {
             cancelled = true;
             break;
         }
@@ -434,7 +454,7 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
 
         // Iterate edges from this node
         uint32_t edgeIdx = node.firstEdge;
-        while (edgeIdx != 0xFFFFFFFF && edgeIdx < (uint32_t)block->edges.size()) {
+        while (edgeIdx != RNG_NO_EDGE && edgeIdx < (uint32_t)block->edges.size()) {
             const RngEdge& edge = block->edges[edgeIdx];
 
             float cost = edgeCost(edge);
@@ -447,7 +467,7 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
             }
 
             // Next edge in linked list
-            if (edge.nextEdge == 0xFFFF)
+            if (edge.nextEdge == RNG_LAST_EDGE)
                 break;
             edgeIdx += edge.nextEdge;
         }
@@ -459,7 +479,7 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
             if (border.localNodeId == curKey.local) {
                 int remoteTX = border.remoteTileX;
                 int remoteTY = border.remoteTileY;
-                if (remoteTX < 0 || remoteTY < 0 || remoteTX > 0xFFFF || remoteTY > 0xFFFF)
+                if (remoteTX < 0 || remoteTY < 0 || remoteTX > RNG_MAX_TILE_INDEX || remoteTY > RNG_MAX_TILE_INDEX)
                     continue;
                 TileBlock* remoteBlock = _graph->getTile(remoteTX, remoteTY, &load);
                 if (!remoteBlock) {
@@ -526,7 +546,7 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
             continue;
         }
         const RngNode& n = block->nodes[k.local];
-        result.path.push_back({ n.lon * 1e-7, n.lat * 1e-7 });
+        result.path.push_back({ n.lon * RNG_UNIT_DEGREES, n.lat * RNG_UNIT_DEGREES });
     }
 
     return result;

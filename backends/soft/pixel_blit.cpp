@@ -3,19 +3,33 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "pixel_blit.h"
+#include "pixel_format.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
 namespace MapTile {
 namespace {
+    /* Weights of the two pixels that are mixed, out of this many (a power of two, so that the division is a shift) */
+    const uint32_t WEIGHT_ONE = 256;
+    const unsigned WEIGHT_SHIFT = 8;
+    /* The positions in the bitmap are 16.16 fixed point numbers */
+    const float FIXED_ONE = 65536.0f;
+    const unsigned FIXED_SHIFT = 16;
+    /* Where two positions are the same, and where a matrix cannot be turned over */
+    const float POSITION_EPSILON = 1e-4f;
+    const float ORIGIN_EPSILON = 1e-3f;
+    const float DETERMINANT_EPSILON = 1e-9f;
+    /* A line that is longer than this, in pixels, is not on the picture */
+    const int MAX_LINE_STEPS = 4096;
+
     /* a + (b - a) * f / 256 for the three colour bytes at once (red and blue in one word, green in another); opaque */
     inline uint32_t lerp(uint32_t a, uint32_t b, uint32_t f)
     {
-        const uint32_t g = 256 - f;
-        const uint32_t rb = (((a & 0xFF00FFu) * g + (b & 0xFF00FFu) * f) >> 8) & 0xFF00FFu;
-        const uint32_t gr = (((a & 0x00FF00u) * g + (b & 0x00FF00u) * f) >> 8) & 0x00FF00u;
-        return 0xFF000000u | rb | gr;
+        const uint32_t g = WEIGHT_ONE - f;
+        const uint32_t rb = (((a & argb::RB_MASK) * g + (b & argb::RB_MASK) * f) >> 8) & argb::RB_MASK;
+        const uint32_t gr = (((a & argb::G_MASK) * g + (b & argb::G_MASK) * f) >> 8) & argb::G_MASK;
+        return argb::OPAQUE | rb | gr;
     }
 
     inline uint32_t* row(const PixelTarget& t, int y) { return reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(t.pixels) + (size_t)y * (size_t)t.stride); }
@@ -23,7 +37,7 @@ namespace {
     /* Narrows [x0, x1] to where a + b x is in [lo, hi] */
     void narrow(float a, float b, float lo, float hi, float& x0, float& x1)
     {
-        if (std::fabs(b) < 1e-9f) {
+        if (std::fabs(b) < DETERMINANT_EPSILON) {
             if (a < lo || a > hi) {
                 x1 = x0 - 1;
             }
@@ -37,7 +51,7 @@ namespace {
         x1 = std::min(x1, t1);
     }
 
-    bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
+    bool near(float a, float b) { return std::fabs(a - b) < POSITION_EPSILON; }
 } // namespace
 
 PixelRect PixelRect::intersect(const PixelRect& o) const
@@ -54,7 +68,7 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
 {
     const PixelRect clip = clipIn.intersect({ 0, 0, dst.width, dst.height });
     const float det = m.ux * m.vy - m.vx * m.uy;
-    if (!dst.pixels || !src || w <= 0 || h <= 0 || !(std::fabs(det) > 1e-9f)) {
+    if (!dst.pixels || !src || w <= 0 || h <= 0 || !(std::fabs(det) > DETERMINANT_EPSILON)) {
         return false;
     }
     if (clip.empty()) {
@@ -63,7 +77,7 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
     const int stridePx = stride / 4;
     /* not turned, not scaled, at a whole pixel: rows copied */
     const float rx = std::round(m.ox), ry = std::round(m.oy);
-    if (near(m.ux, 1) && near(m.uy, 0) && near(m.vx, 0) && near(m.vy, 1) && std::fabs(m.ox - rx) < 1e-3f && std::fabs(m.oy - ry) < 1e-3f) {
+    if (near(m.ux, 1) && near(m.uy, 0) && near(m.vx, 0) && near(m.vy, 1) && std::fabs(m.ox - rx) < ORIGIN_EPSILON && std::fabs(m.oy - ry) < ORIGIN_EPSILON) {
         const int ox = (int)rx, oy = (int)ry;
         const PixelRect r = clip.intersect({ ox, oy, ox + w, oy + h });
         for (int y = r.y0; y < r.y1; y++) {
@@ -75,8 +89,8 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
      * s = inverse(m)(x + 0.5, y + 0.5) - 0.5, linear in x along a row */
     const float bu = m.vy / det, bv = -m.uy / det;
     const float lastU = (float)(w - 1), lastV = (float)(h - 1);
-    const int32_t su = (int32_t)std::lround(bu * 65536.0f), sv = (int32_t)std::lround(bv * 65536.0f);
-    const int32_t maxU = (w - 1) << 16, maxV = (h - 1) << 16;
+    const int32_t su = (int32_t)std::lround(bu * FIXED_ONE), sv = (int32_t)std::lround(bv * FIXED_ONE);
+    const int32_t maxU = (w - 1) << FIXED_SHIFT, maxV = (h - 1) << FIXED_SHIFT;
     /*
      * In blocks of BLOCK x BLOCK pixels of the picture: a row of a turned bitmap read from end to end walks across its rows,
      * a cache line a pixel when it is turned by a quarter; a block reads a patch of it that stays in the cache.
@@ -101,8 +115,8 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
             float x0 = (float)clip.x0, x1 = (float)(clip.x1 - 1);
             narrow(s.au, bu, -0.5f, lastU + 0.5f, x0, x1);
             narrow(s.av, bv, -0.5f, lastV + 0.5f, x0, x1);
-            s.x0 = x0 > x1 ? 1 : std::max(clip.x0, (int)std::ceil(x0 - 1e-4f));
-            s.x1 = x0 > x1 ? 0 : std::min(clip.x1 - 1, (int)std::floor(x1 + 1e-4f));
+            s.x0 = x0 > x1 ? 1 : std::max(clip.x0, (int)std::ceil(x0 - POSITION_EPSILON));
+            s.x1 = x0 > x1 ? 0 : std::min(clip.x1 - 1, (int)std::floor(x1 + POSITION_EPSILON));
             if (s.x0 <= s.x1) {
                 minX = std::min(minX, s.x0);
                 maxX = std::max(maxX, s.x1);
@@ -116,15 +130,15 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
                 if (x0 > x1) {
                     continue;
                 }
-                int32_t fu = (int32_t)std::lround((s.au + bu * (float)x0) * 65536.0f);
-                int32_t fv = (int32_t)std::lround((s.av + bv * (float)x0) * 65536.0f);
+                int32_t fu = (int32_t)std::lround((s.au + bu * (float)x0) * FIXED_ONE);
+                int32_t fv = (int32_t)std::lround((s.av + bv * (float)x0) * FIXED_ONE);
                 uint32_t* out = row(dst, by + r) + x0;
                 int x = x0;
                 /* the first and the last pixels of the span may sample the bitmap's outer half pixel: clamped, one by one */
                 auto edge = [&]() {
                     const int32_t cu = std::min(std::max(fu, 0), maxU), cv = std::min(std::max(fv, 0), maxV);
-                    const int iu = cu >> 16, iv = cv >> 16;
-                    const uint32_t fx = ((uint32_t)cu >> 8) & 0xFF, fy = ((uint32_t)cv >> 8) & 0xFF;
+                    const int iu = cu >> FIXED_SHIFT, iv = cv >> FIXED_SHIFT;
+                    const uint32_t fx = ((uint32_t)cu >> WEIGHT_SHIFT) & argb::CHANNEL_MASK, fy = ((uint32_t)cv >> WEIGHT_SHIFT) & argb::CHANNEL_MASK;
                     const uint32_t* r0 = src + (size_t)iv * stridePx + iu;
                     const uint32_t* r1 = iv + 1 < h ? r0 + stridePx : r0;
                     const int nx = iu + 1 < w ? 1 : 0;
@@ -143,14 +157,14 @@ bool blitAffine(const PixelTarget& dst, const PixelRect& clipIn, const uint32_t*
                     last--;
                 }
                 for (; x <= last; x++, fu += su, fv += sv) {
-                    const uint32_t* r0 = src + (size_t)(fv >> 16) * stridePx + (fu >> 16);
-                    const uint32_t fx = ((uint32_t)fu >> 8) & 0xFF, fy = ((uint32_t)fv >> 8) & 0xFF;
+                    const uint32_t* r0 = src + (size_t)(fv >> FIXED_SHIFT) * stridePx + (fu >> FIXED_SHIFT);
+                    const uint32_t fx = ((uint32_t)fu >> WEIGHT_SHIFT) & argb::CHANNEL_MASK, fy = ((uint32_t)fv >> WEIGHT_SHIFT) & argb::CHANNEL_MASK;
                     /* the four weights, out of 256 */
-                    const uint32_t w11 = (fx * fy + 128) >> 8, w10 = fx - w11, w01 = fy - w11, w00 = 256 - fx - fy + w11;
+                    const uint32_t w11 = (fx * fy + 128) >> 8, w10 = fx - w11, w01 = fy - w11, w00 = WEIGHT_ONE - fx - fy + w11;
                     const uint32_t a = r0[0], b = r0[1], c = r0[stridePx], d = r0[stridePx + 1];
-                    const uint32_t rb = ((a & 0xFF00FFu) * w00 + (b & 0xFF00FFu) * w10 + (c & 0xFF00FFu) * w01 + (d & 0xFF00FFu) * w11) >> 8;
-                    const uint32_t g = ((a & 0x00FF00u) * w00 + (b & 0x00FF00u) * w10 + (c & 0x00FF00u) * w01 + (d & 0x00FF00u) * w11) >> 8;
-                    *out++ = 0xFF000000u | (rb & 0xFF00FFu) | (g & 0x00FF00u);
+                    const uint32_t rb = ((a & argb::RB_MASK) * w00 + (b & argb::RB_MASK) * w10 + (c & argb::RB_MASK) * w01 + (d & argb::RB_MASK) * w11) >> 8;
+                    const uint32_t g = ((a & argb::G_MASK) * w00 + (b & argb::G_MASK) * w10 + (c & argb::G_MASK) * w01 + (d & argb::G_MASK) * w11) >> 8;
+                    *out++ = argb::OPAQUE | (rb & argb::RB_MASK) | (g & argb::G_MASK);
                 }
                 while (x <= x1) {
                     edge();
@@ -180,7 +194,7 @@ void drawLine(const PixelTarget& dst, const PixelRect& clipIn, float x0, float y
     }
     const float dx = x1 - x0, dy = y1 - y0;
     const int steps = (int)std::ceil(std::max(std::fabs(dx), std::fabs(dy)));
-    if (steps > 4096) {
+    if (steps > MAX_LINE_STEPS) {
         return; /* far off the picture: not a line for it */
     }
     for (int i = 0; i <= steps; i++) {

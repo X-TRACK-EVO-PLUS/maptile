@@ -11,6 +11,9 @@
 
 namespace MapTile {
 
+/// The size of the grid that the coordinates of a tile are on, when the layer does not say (spec 2.1: 4096)
+const uint32_t MVT_DEFAULT_EXTENT = 4096;
+
 /*
  * Decoded Mapbox Vector Tile (spec 2.1), stored flat: one coordinate array
  * per layer, features as index ranges into it. No protobuf library is used.
@@ -46,7 +49,7 @@ struct MvtFeature {
 
 struct MvtLayer {
     std::string name;
-    uint32_t extent = 4096;
+    uint32_t extent = MVT_DEFAULT_EXTENT;
     std::vector<std::string> keys;
     std::vector<MvtValue> values;
     std::vector<MvtFeature> features;

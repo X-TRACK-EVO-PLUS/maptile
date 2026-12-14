@@ -6,6 +6,9 @@
 static const double pi = 3.14159265358979324;
 static const double a = 6378245.0;
 static const double ee = 0.00669342162296594323;
+/* The transformation is a function of the distance from this point (105 E, 35 N), in degrees */
+static const double origin_lon = 105.0;
+static const double origin_lat = 35.0;
 
 static double transform_lat(double x, double y)
 {
@@ -27,8 +30,8 @@ static double transform_lon(double x, double y)
 
 void gcj02_to_wgs84(double* gcj_lat, double* gcj_lon, double wgs_lat, double wgs_lon)
 {
-    double dLat = transform_lat(wgs_lon - 105.0, wgs_lat - 35.0);
-    double dLon = transform_lon(wgs_lon - 105.0, wgs_lat - 35.0);
+    double dLat = transform_lat(wgs_lon - origin_lon, wgs_lat - origin_lat);
+    double dLon = transform_lon(wgs_lon - origin_lon, wgs_lat - origin_lat);
     double radLat = wgs_lat / 180.0 * pi;
     double magic = sin(radLat);
     magic = 1 - ee * magic * magic;

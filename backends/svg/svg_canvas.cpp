@@ -74,14 +74,19 @@ namespace {
         return out;
     }
 
+    /* UTF-8: a byte 10xxxxxx continues a character; a first byte of 1110xxxx or more starts one that takes three bytes or more */
+    const unsigned char UTF8_CONTINUATION_MASK = 0xc0, UTF8_CONTINUATION = 0x80, UTF8_LEAD_3 = 0xe0;
+    /* The width of a Latin letter, in ems, on average */
+    const float LATIN_EM = 0.56f;
+
     /* CJK text is about one em wide per character, Latin about half */
     float textWidth(const char* t, float size)
     {
         float w = 0;
         for (const unsigned char* p = (const unsigned char*)t; *p; p++) {
-            if ((*p & 0xc0) == 0x80)
+            if ((*p & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION)
                 continue;
-            w += *p >= 0xe0 ? size : size * 0.56f;
+            w += *p >= UTF8_LEAD_3 ? size : size * LATIN_EM;
         }
         return w;
     }

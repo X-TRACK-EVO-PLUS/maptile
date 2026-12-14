@@ -4,6 +4,7 @@
  */
 #include "maptile/mvt.h"
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -11,6 +12,14 @@
 namespace MapTile {
 
 namespace {
+    /* Protocol buffers: a varint is groups of 7 bits, the lowest first, and a byte whose top bit is set is not the last */
+    const uint8_t VARINT_PAYLOAD = 0x7f;
+    const uint8_t VARINT_MORE = 0x80;
+    const int VARINT_PAYLOAD_BITS = 7;
+    const int VARINT_MAX_BITS = 64;
+    /* The doubles that bound the numbers that a long long can hold: -2^63 is the first in range, 2^63 the first beyond it */
+    const double LLONG_LOWER = (double)LLONG_MIN;
+    const double LLONG_UPPER = -(double)LLONG_MIN;
 
     struct Reader {
         const uint8_t* p;
@@ -21,12 +30,12 @@ namespace {
         bool varint(uint64_t& v)
         {
             v = 0;
-            for (int shift = 0; shift < 64; shift += 7) {
+            for (int shift = 0; shift < VARINT_MAX_BITS; shift += VARINT_PAYLOAD_BITS) {
                 if (p >= end)
                     return false;
                 uint8_t b = *p++;
-                v |= uint64_t(b & 0x7f) << shift;
-                if (!(b & 0x80))
+                v |= uint64_t(b & VARINT_PAYLOAD) << shift;
+                if (!(b & VARINT_MORE))
                     return true;
             }
             return false;
@@ -84,7 +93,7 @@ namespace {
     {
         /* A whole number is written as an integer, which is nearly all of them and does not need printf. The range test keeps
          * the cast defined: -2^63 is the first number in range, 2^63 the first beyond it, and NaN is in neither. */
-        if (v >= -9223372036854775808.0 && v < 9223372036854775808.0 && v == (double)(long long)v)
+        if (v >= LLONG_LOWER && v < LLONG_UPPER && v == (double)(long long)v)
             return std::to_string((long long)v);
         char buf[32];
         std::snprintf(buf, sizeof buf, "%g", v);
@@ -145,7 +154,7 @@ namespace {
         return true;
     }
 
-    int16_t clamp16(int64_t v) { return (int16_t)std::max<int64_t>(-32768, std::min<int64_t>(32767, v)); }
+    int16_t clamp16(int64_t v) { return (int16_t)std::max<int64_t>(INT16_MIN, std::min<int64_t>(INT16_MAX, v)); }
 
     /* The words of a feature's geometry, read from the bytes as they are wanted. A feature may carry the geometry field more than
      * once: the words of the fields run on as one stream, a command and its coordinates may be split between them. */
@@ -190,8 +199,8 @@ namespace {
                 f.partN++;
             open = false;
         };
-        f.minX = f.minY = 32767;
-        f.maxX = f.maxY = -32768;
+        f.minX = f.minY = INT16_MAX;
+        f.maxX = f.maxY = INT16_MIN;
         while (!g.eof()) {
             uint32_t word = 0;
             if (!g.next(word))
@@ -230,7 +239,7 @@ namespace {
     /* How many varints end inside `r`: the bytes without the continuation bit */
     size_t varintsIn(const Reader& r)
     {
-        return (size_t)std::count_if(r.p, r.end, [](uint8_t b) { return (b & 0x80) == 0; });
+        return (size_t)std::count_if(r.p, r.end, [](uint8_t b) { return (b & VARINT_MORE) == 0; });
     }
 
     bool decodeLayer(Reader r, MvtLayer& layer)

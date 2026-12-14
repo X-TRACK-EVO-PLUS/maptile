@@ -8,6 +8,9 @@
 
 namespace MapTile {
 
+/// The pixels of a tile (of the side of a square) at the zoom where it is shown at its own size
+const double TILE_PIXELS = 256.0;
+
 /* Web Mercator "world" coordinates: x and y in [0, 1), y grows southwards. */
 struct WorldPos {
     double x = 0.5;
@@ -35,7 +38,7 @@ struct Camera {
     void setCenterLonLat(double lon, double lat) { center = lonLatToWorld(lon, lat); }
 
     /* Screen pixels per world unit */
-    double worldToPixel() const { return 256.0 * std::exp2((double)zoom); }
+    double worldToPixel() const { return TILE_PIXELS * std::exp2((double)zoom); }
 
     /* Metres per screen pixel at the centre latitude */
     double metresPerPixel() const;

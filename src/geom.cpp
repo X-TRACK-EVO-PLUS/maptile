@@ -8,6 +8,10 @@
 
 namespace MapTile {
 
+/* "#rgb" is "#rrggbb" with each digit written once: f is ff, which is 15 * 17 */
+static const int SHORT_HEX_SCALE = 17;
+static const int HEX_DIGIT_BASE = 16;
+
 static int hexVal(char c)
 {
     if (c >= '0' && c <= '9')
@@ -33,10 +37,10 @@ bool Color::parse(const char* text, Color& out)
             return false;
     }
     if (n == 3) {
-        out = { uint8_t(v[0] * 17), uint8_t(v[1] * 17), uint8_t(v[2] * 17), 255 };
+        out = { uint8_t(v[0] * SHORT_HEX_SCALE), uint8_t(v[1] * SHORT_HEX_SCALE), uint8_t(v[2] * SHORT_HEX_SCALE), ALPHA_OPAQUE };
     } else {
         out = { uint8_t(v[0] * 16 + v[1]), uint8_t(v[2] * 16 + v[3]), uint8_t(v[4] * 16 + v[5]),
-            n == 8 ? uint8_t(v[6] * 16 + v[7]) : uint8_t(255) };
+            n == 8 ? uint8_t(v[6] * HEX_DIGIT_BASE + v[7]) : ALPHA_OPAQUE };
     }
     return true;
 }

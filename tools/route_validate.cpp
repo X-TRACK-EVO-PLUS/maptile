@@ -4,7 +4,7 @@
  * Sweeps the A* heuristic weight on random road-to-road pairs of one region
  * (short 3-10 km, medium 20-60 km, long 100-250 km) and prints, against the
  * weight the router used before (0.8): iterations, give-ups and the change in
- * route length. See docs/router-refactor.md.
+ * route length. See docs/02-router-refactor.md.
  */
 #include "maptile/router.h"
 #include "maptile/routing_graph.h"

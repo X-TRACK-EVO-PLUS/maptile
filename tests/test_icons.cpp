@@ -14,7 +14,7 @@ using pb::Pb;
 using pb::zigzag;
 
 /*
- * The icons of a label rule (docs/icons-design.md): how the style says which feature gets which icon, and how an icon and its text
+ * The icons of a label rule (docs/04-icons-design.md): how the style says which feature gets which icon, and how an icon and its text
  * are laid out and kept clear of the others. Most tests draw a tile written by hand, one point at a known place, so that where
  * everything goes can be worked out and not only counted; the last ones draw the tiles of the test data.
  */

@@ -14,8 +14,8 @@ X-TRACK-EVO-PLUS 的地图页用它，也可以给别的产品用。
 - **可选依赖**：zlib（gzip 瓦片）和 sqlite3（MBTiles）都是可选的，没有时只是少两种数据源。样式用自带的小 JSON 解析器，没有 cJSON 依赖。
 - **同一套样式多个主题**：颜色写 `"$名字"`，运行时 `Style::setColor()` 换调色板，不用重新加载。
 - **标注**：点、线、面要素的名称，线标注沿线每隔 `repeat` 像素重复，按样式顺序抢位置，可以给界面划出禁区；文字始终水平。
-- **图标**：标注规则可以带图标，图标名写在样式里或取要素的属性值（`amenity=cafe` 就是 `cafe`），和文字一起抢位置；怎么画由画布决定，maptile 不带图标文件，见 `docs/icons-design.md`。
-- **路径规划**：`Router` 在 `.rng` 路网文件上做 A\*（骑行权重），见 `docs/routing-design.md`。
+- **图标**：标注规则可以带图标，图标名写在样式里或取要素的属性值（`amenity=cafe` 就是 `cafe`），和文字一起抢位置；怎么画由画布决定，maptile 不带图标文件，见 `docs/04-icons-design.md`。
+- **路径规划**：`Router` 在 `.rng` 路网文件上做 A\*（骑行权重），见 `docs/01-routing-design.md`。
 
 ## 用法
 
@@ -59,7 +59,7 @@ python3 tools/fetch_region.py --id beijing --name 北京市区 --bbbike Beijing 
 | `download_tiles.py` | 按范围下载矢量瓦片到 `.mbtiles`，限速、断点续传 |
 | `extract_routing.py` | 从 `.pbf` 提取骑行路网，写 `.rng` |
 | `extract_routing_large.py` | 同上，给内存放不下的输入（整个国家）；中间结果放磁盘，输出逐字节相同 |
-| `build_places.py` | 生成搜索索引 `places.pidx`，见 `docs/places-index.md` |
+| `build_places.py` | 生成搜索索引 `places.pidx`，见 `docs/03-places-index.md` |
 | `pack_region.py` | 写 `region.json` 并检查数据包 |
 测试：`python3 -m unittest discover -s tests/tools`。数据包的格式和用法见 X-TRACK-EVO-PLUS 的 `Docs/MapData.md`。
 ## 后端

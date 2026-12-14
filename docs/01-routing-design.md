@@ -288,7 +288,7 @@ float heuristic(double lon1, double lat1, double lon2, double lat2) {
     return (float)(sqrt(dlat * dlat + dlon * dlon) * 0.8);
     // 系数 H 由 Router::setHeuristicWeight 设置（默认 0.8，App 用 1.15）。
     // 0.8 并不 admissible：骑行道的最小代价系数是 0.56（0.8 × 0.7），所以 A* 本来就不保证最短。
-    // H 越大展开越少，路线可能略长，选值的数据见 router-refactor.md
+    // H 越大展开越少，路线可能略长，选值的数据见 02-router-refactor.md
 }
 ```
 

@@ -5,7 +5,7 @@
 | 日期 | 2026-12-14 |
 | 范围 | `include/maptile/style.h`、`canvas.h`、`renderer.h`，`src/style.cpp`、`renderer.cpp`（`drawLabels`），`backends/svg`，`tests/test_icons.cpp` |
 | 不在范围 | 图标文件的格式、加载、缓存，`LvglCanvas`、`SoftCanvas` 里画图标，图标资源的制作工具，沿线朝向的图标 |
-| 相关文档 | `README.md`（样式格式），`places-index.md`（搜索里的地点分类） |
+| 相关文档 | `README.md`（样式格式），`03-places-index.md`（搜索索引也是从瓦片的 `pois` 等图层生成的） |
 数字的来源按下面的约定标注：写“实测”的是在本仓库的测试数据上跑出来的；写“估计”的是推算，没有测过。
 ## 1. 目标
 地图上的兴趣点（餐馆、咖啡馆、银行、学校……）要能用图标表示，图标和文字的取舍可以靠改样式文件调整，不用改代码：

@@ -32,7 +32,7 @@ enum class RouteStatus {
 struct RouteResult {
     std::vector<RoutePoint> path;
     uint32_t distance_m; // total distance in meters
-    int32_t elevationGain; // total elevation gain in meters
+    int32_t elevationGain; // total elevation gain in meters (not added up yet: it is 0; the climb is in the cost of the edges)
     bool found;
     RouteStatus status = RouteStatus::NotConnected;
     double startSnapM = 0; // metres from the start to the road node the route begins at

@@ -290,4 +290,10 @@ TEST_CASE("route_validate: the arguments and the data that are wrong are told, a
     r = run(validate + " " + dir.path() + " 3 1");
     CHECK(r.status == 1);
     CHECK(has(r.output, "no routing tiles in"));
+
+    /* a file where a column of tiles should be is passed over, not opened as a directory */
+    REQUIRE(dir.write("10/stray", "not a directory"));
+    r = run(validate + " " + dir.path() + " 3 1");
+    CHECK(r.status == 1);
+    CHECK(has(r.output, "no routing tiles in"));
 }

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# pre-push hook: the checks of CI, all of them (tools/check.sh: commit messages, format, the tests built four ways, the Python
+# tools). What passes here passes in CI, because CI runs the same script, a stage to a job. An incremental build makes it a
+# minute or two; the first run builds everything four times.
+#
+# A push of nothing but a deleted branch is not checked. Skip the hook once with: git push --no-verify
+#
+# Install with: tools/install-hooks.sh  (sets core.hooksPath to .githooks)
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+zero="0000000000000000000000000000000000000000"
+check=false
+while read -r _ local_sha _ _; do
+    if [[ "$local_sha" != "$zero" ]]; then
+        check=true
+    fi
+done
+if [[ "$check" != true ]]; then
+    exit 0
+fi
+exec bash "$ROOT/tools/check.sh"

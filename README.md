@@ -110,9 +110,36 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-另有两种 CI 也会跑的配置：`-DCMAKE_BUILD_TYPE=Release -DMAPTILE_WERROR=ON`（优化后才出现的警告，如 maybe-uninitialized），和 `-DMAPTILE_SANITIZE=ON`（AddressSanitizer 加 UndefinedBehaviorSanitizer）。`tests/mvt_reference.cpp` 是解码器改成流式之前的版本，原样留着，`tests/test_mvt_equivalence.cpp` 拿它和现在的解码器逐字段比较，损坏的输入也比。
+## 提交前的检查
 
-提交前的格式检查：`tools/install-hooks.sh` 装上 `.githooks/pre-commit`，它用 `.clang-format`（WebKit）检查暂存的 C/C++ 文件，不过的话用 `tools/code_format.sh --staged && git add -u` 改好。CI 跑 `tools/code_format.sh --check`。
+`tools/install-hooks.sh` 装上三个钩子（`core.hooksPath` 指向 `.githooks`）：
+
+| 钩子 | 检查什么 |
+| --- | --- |
+| `pre-commit` | 暂存的 C/C++ 文件按 `.clang-format`（WebKit，函数定义之间空一行）排版；不过的话用 `tools/code_format.sh --staged && git add -u` 改好 |
+| `commit-msg` | 标题是 `<type>(<scope>): <说明>`（type 是 feat、fix、docs、refactor、test、chore、style、perf，只有 docs 可以没有 scope），全文只用英文（ASCII），没有 `Change-Id`；规则在 `tools/check_commit_msg.sh` |
+| `pre-push` | 跑 `tools/check.sh`，也就是 CI 的全部检查 |
+
+`tools/check.sh` 分阶段，CI 的每个任务只跑其中一个阶段，所以本地通过就等于 CI 通过：
+
+```sh
+tools/check.sh                  # 全部阶段
+tools/check.sh format test      # 只跑点名的阶段
+```
+
+| 阶段 | 做什么 |
+| --- | --- |
+| `commits` | 还没推送的提交的信息 |
+| `format` | clang-format 和 cmake-format（`tools/code_format.sh --check`） |
+| `test` | `-Werror` 构建并跑测试 |
+| `release` | 同上，优化构建（有些警告优化之后才出现，比如 maybe-uninitialized） |
+| `sanitize` | 同上，AddressSanitizer 加 UndefinedBehaviorSanitizer（`-DMAPTILE_SANITIZE=ON`） |
+| `minimal` | 同上，不带 zlib 和 sqlite3 |
+| `tools` | Python 工具的测试（`tests/tools`） |
+
+每个阶段都会跑完，最后汇总哪些没过；缺的工具会报错并给出安装命令，不会悄悄跳过。构建放在 `build/<阶段>`，再跑只编改过的。需要跳过一次钩子时用 `git push --no-verify`。
+
+`tests/mvt_reference.cpp` 是解码器改成流式之前的版本，原样留着，`tests/test_mvt_equivalence.cpp` 拿它和现在的解码器逐字段比较，损坏的输入也比。
 
 依赖：C++14 编译器；zlib、sqlite3 可选（`-DMAPTILE_WITH_ZLIB=OFF` / `-DMAPTILE_WITH_SQLITE=OFF` 关掉）。
 作为子项目引入时只构建核心库 `maptile::maptile`。

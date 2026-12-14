@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace MapTile {
 
@@ -81,11 +82,12 @@ namespace {
 
     std::string numberText(double v)
     {
+        /* A whole number is written as an integer, which is nearly all of them and does not need printf. The range test keeps
+         * the cast defined: -2^63 is the first number in range, 2^63 the first beyond it, and NaN is in neither. */
+        if (v >= -9223372036854775808.0 && v < 9223372036854775808.0 && v == (double)(long long)v)
+            return std::to_string((long long)v);
         char buf[32];
-        if (v == (double)(long long)v)
-            std::snprintf(buf, sizeof buf, "%lld", (long long)v);
-        else
-            std::snprintf(buf, sizeof buf, "%g", v);
+        std::snprintf(buf, sizeof buf, "%g", v);
         return buf;
     }
 
@@ -145,48 +147,75 @@ namespace {
 
     int16_t clamp16(int64_t v) { return (int16_t)std::max<int64_t>(-32768, std::min<int64_t>(32767, v)); }
 
+    /* The words of a feature's geometry, read from the bytes as they are wanted. A feature may carry the geometry field more than
+     * once: the words of the fields run on as one stream, a command and its coordinates may be split between them. */
+    struct GeometryWords {
+        std::vector<Reader> parts;
+        size_t at = 0;
+
+        void reset()
+        {
+            parts.clear();
+            at = 0;
+        }
+
+        bool eof()
+        {
+            while (at < parts.size() && parts[at].eof())
+                at++;
+            return at >= parts.size();
+        }
+
+        /* False at the end of the stream, or on a varint that does not end */
+        bool next(uint32_t& word)
+        {
+            if (eof())
+                return false;
+            uint64_t v = 0;
+            if (!parts[at].varint(v))
+                return false;
+            word = (uint32_t)v;
+            return true;
+        }
+    };
+
     /* Geometry command stream -> parts. Polygons are rings without the
      * repeated closing point (ClosePath is implied by the feature type). */
-    bool decodeGeometry(const std::vector<uint32_t>& g, MvtFeature& f, MvtLayer& layer)
+    bool decodeGeometry(GeometryWords& g, MvtFeature& f, MvtLayer& layer)
     {
         int64_t x = 0, y = 0;
-        size_t i = 0;
         bool open = false;
         auto closePart = [&]() {
             if (open)
                 f.partN++;
             open = false;
         };
-        auto startPart = [&]() {
-            layer.partStart.push_back((uint32_t)layer.points.size());
-            open = true;
-        };
-        auto add = [&](int64_t px, int64_t py) {
-            MvtPoint pt { clamp16(px), clamp16(py) };
-            layer.points.push_back(pt);
-            f.minX = std::min(f.minX, pt.x);
-            f.minY = std::min(f.minY, pt.y);
-            f.maxX = std::max(f.maxX, pt.x);
-            f.maxY = std::max(f.maxY, pt.y);
-        };
         f.minX = f.minY = 32767;
         f.maxX = f.maxY = -32768;
-        while (i < g.size()) {
-            uint32_t cmd = g[i] & 7, count = g[i] >> 3;
-            i++;
+        while (!g.eof()) {
+            uint32_t word = 0;
+            if (!g.next(word))
+                return false;
+            const uint32_t cmd = word & 7, count = word >> 3;
             if (cmd == 1 || cmd == 2) {
                 for (uint32_t n = 0; n < count; n++) {
-                    if (i + 2 > g.size())
+                    uint32_t dx = 0, dy = 0;
+                    if (!g.next(dx) || !g.next(dy))
                         return false;
-                    x += unzigzag(g[i]);
-                    y += unzigzag(g[i + 1]);
-                    i += 2;
+                    x += unzigzag(dx);
+                    y += unzigzag(dy);
                     if (cmd == 1) {
                         /* MoveTo opens a new part; points of a POINT feature each get their own */
                         closePart();
-                        startPart();
+                        layer.partStart.push_back((uint32_t)layer.points.size());
+                        open = true;
                     }
-                    add(x, y);
+                    const MvtPoint pt { clamp16(x), clamp16(y) };
+                    layer.points.push_back(pt);
+                    f.minX = std::min(f.minX, pt.x);
+                    f.minY = std::min(f.minY, pt.y);
+                    f.maxX = std::max(f.maxX, pt.x);
+                    f.maxY = std::max(f.maxY, pt.y);
                 }
             } else if (cmd == 7) {
                 closePart();
@@ -196,6 +225,12 @@ namespace {
         }
         closePart();
         return true;
+    }
+
+    /* How many varints end inside `r`: the bytes without the continuation bit */
+    size_t varintsIn(const Reader& r)
+    {
+        return (size_t)std::count_if(r.p, r.end, [](uint8_t b) { return (b & 0x80) == 0; });
     }
 
     bool decodeLayer(Reader r, MvtLayer& layer)
@@ -231,12 +266,29 @@ namespace {
                 break;
             }
         }
+        /* What the features hold, counted before they are read: the arrays are made once, not grown. A tag is a varint, a point
+         * two of them, and a part has a command of its own besides. */
+        size_t tagWords = 0, geometryWords = 0;
+        for (Reader fr : featureData) {
+            while (!fr.eof()) {
+                if (!fr.field(num, wire, v, payload))
+                    return false;
+                if (num == 2 && wire == 2)
+                    tagWords += varintsIn(payload);
+                else if (num == 4 && wire == 2)
+                    geometryWords += varintsIn(payload);
+            }
+        }
         layer.features.reserve(featureData.size());
+        layer.tags.reserve(tagWords);
+        layer.points.reserve(geometryWords / 2);
+        layer.partStart.reserve(featureData.size() + 1);
+        GeometryWords geometry;
         for (Reader fr : featureData) {
             MvtFeature f;
             f.part0 = (uint32_t)layer.partStart.size();
             f.tag0 = (uint32_t)layer.tags.size();
-            std::vector<uint32_t> geometry;
+            geometry.reset();
             while (!fr.eof()) {
                 if (!fr.field(num, wire, v, payload))
                     return false;
@@ -254,13 +306,7 @@ namespace {
                 } else if (num == 3 && wire == 0) {
                     f.type = v >= 1 && v <= 3 ? (MvtFeature::Type)v : MvtFeature::UNKNOWN;
                 } else if (num == 4 && wire == 2) {
-                    Reader g = payload;
-                    uint64_t word = 0;
-                    while (!g.eof()) {
-                        if (!g.varint(word))
-                            return false;
-                        geometry.push_back((uint32_t)word);
-                    }
+                    geometry.parts.push_back(payload);
                 }
             }
             f.tagN = (uint32_t)layer.tags.size() - f.tag0;

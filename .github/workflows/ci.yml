@@ -68,6 +68,24 @@ jobs:
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev
       - run: bash tools/check.sh sanitize
+  # The lines that the tests run, counted: tools/check_coverage.py says how many there must be (90% of all of the code, 80% of each file)
+  coverage:
+    name: Coverage of the tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev libsqlite3-dev python3-pip
+          python3 -m pip install --user --break-system-packages gcovr
+      - run: bash tools/check.sh coverage
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: build/coverage/report
+          if-no-files-found: ignore
   test-minimal:
     name: Build without zlib and sqlite3
     runs-on: ubuntu-24.04

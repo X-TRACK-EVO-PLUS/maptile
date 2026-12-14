@@ -138,6 +138,7 @@ tools/check.sh format test      # 只跑点名的阶段
 | `release` | 同上，优化构建（有些警告优化之后才出现，比如 maybe-uninitialized） |
 | `sanitize` | 同上，AddressSanitizer 加 UndefinedBehaviorSanitizer（`-DMAPTILE_SANITIZE=ON`） |
 | `minimal` | 同上，不带 zlib 和 sqlite3 |
+| `coverage` | 用 gcc 的计数器构建并跑测试，gcovr 数跑到的行：全部代码至少 90%，每个文件至少 80%（`tools/check_coverage.py`）；报告在 `build/coverage/report/index.html`。范围是 `src/`、`include/`、`backends/soft`、`backends/svg` 和命令行工具；LVGL 后端要 LVGL，由用到它的应用来测 |
 | `tools` | Python 工具的测试（`tests/tools`） |
 
 每个阶段都会跑完，最后汇总哪些没过；缺的工具会报错并给出安装命令，不会悄悄跳过。构建放在 `build/<阶段>`，再跑只编改过的。需要跳过一次钩子时用 `git push --no-verify`。

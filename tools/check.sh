@@ -12,6 +12,8 @@
 #   release   the same, optimised (-O3 -DNDEBUG): some warnings only show once the optimiser has run
 #   sanitize  the same, under AddressSanitizer and UndefinedBehaviorSanitizer
 #   minimal   the same, without zlib and sqlite3 (what a target without them builds)
+#   coverage  the tests built with gcc's counters, and the lines that they run counted by gcovr: tools/check_coverage.py says how many
+#             there must be, in all of the code and in each file; the report is in build/coverage/report/index.html
 #   tools     the Python tools (tests/tools)
 #
 # Every stage runs even if one before it failed, and the summary at the end says which did. There are no switches to leave a check
@@ -28,7 +30,7 @@ export PATH="$PATH:$HOME/.local/bin"
 
 BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 JOBS="${JOBS:-$(nproc)}"
-ALL_STAGES=(commits format test release sanitize minimal tools)
+ALL_STAGES=(commits format test release sanitize minimal coverage tools)
 STAGES=("$@")
 [[ ${#STAGES[@]} -eq 0 ]] && STAGES=("${ALL_STAGES[@]}")
 
@@ -69,20 +71,24 @@ if wants format; then
     fi
     need format cmake-format "pip install cmake-format==0.6.13"
 fi
-for stage in test release sanitize minimal; do
+for stage in test release sanitize minimal coverage; do
     if wants "$stage"; then
         need "$stage" cmake "sudo apt-get install cmake"
         need "$stage" ninja "sudo apt-get install ninja-build"
         need "$stage" c++ "sudo apt-get install build-essential"
     fi
 done
-for stage in test release sanitize; do
+for stage in test release sanitize coverage; do
     # the tests of the tiles read MBTiles and gzip: without them they only skip
     if wants "$stage" && ! printf '#include <sqlite3.h>\n#include <zlib.h>\n' | c++ -E -x c++ - >/dev/null 2>&1; then
         echo "check.sh: the headers of sqlite3 and zlib are needed for '$stage': sudo apt-get install zlib1g-dev libsqlite3-dev" >&2
         missing=1
     fi
 done
+if wants coverage; then
+    need coverage gcovr "pip install gcovr (or sudo apt-get install gcovr)"
+    need coverage python3 "sudo apt-get install python3"
+fi
 if wants tools; then
     need tools python3 "sudo apt-get install python3"
     if command -v python3 >/dev/null 2>&1 && ! python3 -c "import pypinyin, osmium, numpy, scipy" >/dev/null 2>&1; then
@@ -136,6 +142,28 @@ stage_sanitize() {
 
 stage_minimal() {
     build_and_test minimal -DMAPTILE_WERROR=ON -DMAPTILE_WITH_ZLIB=OFF -DMAPTILE_WITH_SQLITE=OFF
+}
+
+stage_coverage() {
+    local dir="$BUILD_DIR/coverage"
+    # the counters of an earlier run are not this run's
+    find "$dir" -name '*.gcda' -delete 2>/dev/null
+    cmake -S "$ROOT" -B "$dir" -G Ninja -DMAPTILE_WERROR=ON -DMAPTILE_COVERAGE=ON || return 1
+    cmake --build "$dir" --parallel "$JOBS" || return 1
+    ctest --test-dir "$dir" --output-on-failure -j"$JOBS" || return 1
+    mkdir -p "$dir/report"
+    # the code of the library and of the backends that are built here, and the tools; not the tests, and not the LVGL backend, which
+    # needs LVGL and is built by the application
+    gcovr --root "$ROOT" --object-directory "$dir" \
+        --filter "$ROOT/src/" --filter "$ROOT/include/" --filter "$ROOT/backends/soft/" --filter "$ROOT/backends/svg/" \
+        --filter "$ROOT/tools/.*\\.cpp" \
+        --exclude-throw-branches --exclude-unreachable-branches \
+        --txt "$dir/coverage.txt" --html-details "$dir/report/index.html" --json-summary "$dir/summary.json" --json-summary-pretty \
+        > "$dir/gcovr.log" 2>&1 || {
+        cat "$dir/gcovr.log"
+        return 1
+    }
+    python3 "$ROOT/tools/check_coverage.py" "$dir/summary.json"
 }
 
 stage_tools() {

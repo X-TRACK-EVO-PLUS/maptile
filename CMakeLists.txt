@@ -33,7 +33,9 @@ option(MAPTILE_COVERAGE
        "Count the lines that the tests run (gcc, for tools/check.sh coverage)"
        OFF)
 if(MAPTILE_COVERAGE)
-  add_compile_options(--coverage -O0 -g)
+  # atomic: the threads of BitmapPool run the same lines, and counters that are
+  # not atomic go wrong (gcc bug 68080: negative counts)
+  add_compile_options(--coverage -fprofile-update=atomic -O0 -g)
   add_link_options(--coverage)
 endif()
 if(MAPTILE_SANITIZE)

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# commit-msg hook: the rules are in tools/check_commit_msg.sh, which CI runs over the pushed commits too.
+#
+# Install with: tools/install-hooks.sh  (sets core.hooksPath to .githooks)
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec bash "$ROOT/tools/check_commit_msg.sh" "$1"

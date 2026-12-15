@@ -162,9 +162,11 @@ stage_coverage() {
     mkdir -p "$dir/report"
     # the code of the library and of the backends that are built here, and the tools; not the tests, and not the LVGL backend, which
     # needs LVGL and is built by the application
-    gcovr --root "$ROOT" --object-directory "$dir" \
-        --filter "$ROOT/src/" --filter "$ROOT/include/" --filter "$ROOT/backends/soft/" --filter "$ROOT/backends/svg/" \
-        --filter "$ROOT/tools/.*\\.cpp" \
+    # relative to the root, which is the working directory: the compiler writes the real path of a source file into the counters, and
+    # ROOT is the path that the script was called by, which is another one when a directory above it is a link
+    gcovr --root . --object-directory "$dir" \
+        --filter "src/" --filter "include/" --filter "backends/soft/" --filter "backends/svg/" \
+        --filter "tools/.*\\.cpp" \
         --exclude-throw-branches --exclude-unreachable-branches \
         --txt "$dir/coverage.txt" --html-details "$dir/report/index.html" --json-summary "$dir/summary.json" --json-summary-pretty \
         > "$dir/gcovr.log" 2>&1 || {

@@ -3,6 +3,7 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "maptile/log.h"
+#include <atomic>
 #include <cstdio>
 
 namespace MapTile {
@@ -10,7 +11,7 @@ namespace MapTile {
 namespace {
     LogHandler g_handler = nullptr;
     void* g_user = nullptr;
-    LogLevel g_level = LogLevel::Warn;
+    std::atomic<int> g_level(static_cast<int>(LogLevel::Warn));
 }
 
 void setLogHandler(LogHandler handler, void* user)
@@ -19,9 +20,9 @@ void setLogHandler(LogHandler handler, void* user)
     g_user = user;
 }
 
-void setLogLevel(LogLevel level) { g_level = level; }
+void setLogLevel(LogLevel level) { g_level.store(static_cast<int>(level), std::memory_order_relaxed); }
 
-LogLevel logLevel() { return g_level; }
+LogLevel logLevel() { return static_cast<LogLevel>(g_level.load(std::memory_order_relaxed)); }
 
 const char* logLevelName(LogLevel level)
 {
@@ -43,7 +44,7 @@ const char* logLevelName(LogLevel level)
 void logWrite(LogLevel level, const char* format, ...)
 {
     LogHandler handler = g_handler;
-    if (!handler || static_cast<int>(level) > static_cast<int>(g_level) || level == LogLevel::None) {
+    if (!handler || static_cast<int>(level) > g_level.load(std::memory_order_relaxed) || level == LogLevel::None) {
         return;
     }
     char message[MAPTILE_LOG_BUFFER];

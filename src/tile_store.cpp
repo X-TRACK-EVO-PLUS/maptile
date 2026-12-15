@@ -5,6 +5,7 @@
 #include "maptile/tile_store.h"
 #include "maptile/config.h"
 #include "maptile/log.h"
+#include "maptile/timing.h"
 
 namespace MapTile {
 namespace {
@@ -20,17 +21,18 @@ TileStore::TileStore(TileSource& source, size_t limit)
 {
 }
 
-bool TileStore::cached(int z, int x, int y) const
-{
-    std::lock_guard<std::mutex> lock(_mutex);
-    return _cache.count(tileKey(z, x, y)) != 0;
-}
-
-bool TileStore::find(int z, int x, int y, std::shared_ptr<const MvtTile>& out)
+bool TileStore::cached(int z, int x, int y, const DecodePlan* plan) const
 {
     std::lock_guard<std::mutex> lock(_mutex);
     auto it = _cache.find(tileKey(z, x, y));
-    if (it == _cache.end()) {
+    return it != _cache.end() && it->second.plan == (plan ? plan->id : 0);
+}
+
+bool TileStore::find(int z, int x, int y, std::shared_ptr<const MvtTile>& out, const DecodePlan* plan)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    auto it = _cache.find(tileKey(z, x, y));
+    if (it == _cache.end() || it->second.plan != (plan ? plan->id : 0)) {
         return false;
     }
     _lru.splice(_lru.begin(), _lru, it->second.lru);
@@ -82,9 +84,10 @@ size_t TileStore::size() const
     return _cache.size();
 }
 
-std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded)
+std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded, const DecodePlan* plan)
 {
     const uint64_t key = tileKey(z, x, y);
+    const uint64_t planId = plan ? plan->id : 0;
     if (decoded) {
         *decoded = false;
     }
@@ -92,9 +95,14 @@ std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded
         std::unique_lock<std::mutex> lock(_mutex);
         for (;;) {
             auto it = _cache.find(key);
-            if (it != _cache.end()) {
+            if (it != _cache.end() && it->second.plan == planId) {
                 _lru.splice(_lru.begin(), _lru, it->second.lru);
                 return it->second.tile;
+            }
+            if (it != _cache.end() && !_loading.count(key)) {
+                _bytes -= it->second.bytes;
+                _lru.erase(it->second.lru);
+                _cache.erase(it);
             }
             if (!_loading.count(key)) {
                 break;
@@ -117,7 +125,10 @@ std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded
         }
         if (got) {
             tile = std::make_shared<MvtTile>();
-            if (!decodeMvt(bytes.data(), bytes.size(), *tile)) {
+            const uint32_t tDecode = segBegin();
+            const bool decodedOk = decodeMvt(bytes.data(), bytes.size(), *tile, plan);
+            segEnd(tDecode, &TileTiming::decodeUs);
+            if (!decodedOk) {
                 if (tile->layers.empty()) {
                     MAPTILE_LOGE("tile %d/%d/%d: cannot decode (%u bytes)", z, x, y, (unsigned)bytes.size());
                     tile.reset();
@@ -148,6 +159,7 @@ std::shared_ptr<const MvtTile> TileStore::get(int z, int x, int y, bool* decoded
     _lru.push_front(key);
     Entry entry;
     entry.tile = tile;
+    entry.plan = planId;
     entry.lru = _lru.begin();
     entry.bytes = tile ? tile->memoryBytes() : 0;
     _bytes += entry.bytes;

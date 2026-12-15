@@ -173,6 +173,7 @@ bool Style::loadFile(const char* path)
 
 bool Style::loadString(const char* text, size_t size)
 {
+    _revision++;
     Json root;
     std::string err;
     if (!parseJson(text, size, root, err)) {

@@ -10,7 +10,9 @@
 #include "maptile/style.h"
 #include "maptile/tile_source.h"
 #include "maptile/tile_store.h"
+#include <map>
 #include <memory>
+#include <utility>
 
 namespace MapTile {
 
@@ -28,6 +30,9 @@ struct RenderOptions {
     /* Do not read and decode a tile that is not in the store: it is left out and counted in RenderStats::tilesPending.
      * For a frame that must not wait (another thread is decoding what it needs). */
     bool onlyCached = false;
+    /* Decode only what the style reads at this zoom (see DecodePlan). The tiles of a store are kept for one plan: a renderer that
+     * changes this, or shares the store with one that draws at another zoom range, decodes them again. */
+    bool pruneDecode = false;
 };
 
 /* A tile of the source */
@@ -65,6 +70,10 @@ public:
 
     void clearCache() { _store->clear(); }
 
+    size_t cacheBytes() const { return _store->bytes(); }
+
+    size_t cachedTiles() const { return _store->size(); }
+
     /* The tile level used for a zoom: nearest integer, kept inside the source's range */
     int tileLevel(float zoom) const;
 
@@ -82,7 +91,26 @@ public:
     static float bitmapPixels(int level, float zoom);
     /* The tiles of the source that renderLabels() would use for `camera` and that are not decoded yet: for a frame that
      * draws with onlyCached, what to have decoded elsewhere */
-    std::vector<TileId> uncachedTiles(const Camera& camera);
+    std::vector<TileId> uncachedTiles(const Camera& camera, bool prune = false);
+
+    /* The tile of the grid of display level `level` that a camera shows, with where it is: for a map that keeps tiles as
+     * bitmaps and puts them on the screen itself. (ux, uy) is the tile's top-left corner from the camera's centre in screen
+     * pixels before the bearing is applied, `scale` the screen pixels of a tile pixel of 256 per tile. */
+    struct TileRef {
+        int level, x, y;
+        double ux, uy;
+        float scale;
+        Vec2 center; /* of the tile on the screen */
+    };
+
+    /* nearest integer zoom, from the source's first level to 22 */
+    int displayLevel(float zoom) const;
+    std::vector<TileRef> visibleTiles(const Camera& camera, float pad = 24.0f) const;
+    /* Where one tile of any level is for this camera, whether or not the camera shows it */
+    TileRef tileRef(const Camera& camera, int level, int x, int y) const;
+    /* Read and decode a tile of the source into the store, as renderLabels() will want it (nothing drawn). False if the source
+     * has none. */
+    bool decodeTile(const TileId& tile, bool prune = false);
 
     void resetStats() { _stats = RenderStats(); }
 
@@ -95,7 +123,9 @@ private:
         Matrix toScreen; /* tile units -> screen pixels */
     };
 
-    std::shared_ptr<const MvtTile> loadTile(int z, int x, int y, bool& decoded);
+    std::shared_ptr<const MvtTile> loadTile(int z, int x, int y, bool& decoded, const DecodePlan* plan);
+    const DecodePlan* planFor(float zoomLo, float zoomHi);
+    const DecodePlan* planForLevel(int level);
     std::vector<FrameTile> collectTiles(const Camera& camera, const RenderOptions& options);
     void drawLayer(Canvas& canvas, const StyleLayer& layer, const std::vector<FrameTile>& tiles, const Camera& cam,
         const RenderOptions& opt);
@@ -107,6 +137,8 @@ private:
     RenderStats _stats;
     std::vector<TileId> _pending; /* what collectTiles left out, the last time */
     PathBatch _batch;
+    std::map<std::pair<float, float>, std::shared_ptr<const DecodePlan>> _plans;
+    uint32_t _planRevision = 0;
 };
 
 } // namespace MapTile

@@ -4,6 +4,7 @@
  */
 #ifndef MAPTILE_TILE_STORE_H
 #define MAPTILE_TILE_STORE_H
+#include "maptile/decode_plan.h"
 #include "maptile/mvt.h"
 #include "maptile/tile_source.h"
 #include <condition_variable>
@@ -23,12 +24,13 @@ class TileStore {
 public:
     explicit TileStore(TileSource& source, size_t limit = 48);
     /* The tile, or null if the source has none (or it is damaged). `decoded` tells whether it was read from the source now. */
-    std::shared_ptr<const MvtTile> get(int z, int x, int y, bool* decoded = nullptr);
-    /* Whether get() would answer at once */
-    bool cached(int z, int x, int y) const;
+    std::shared_ptr<const MvtTile> get(int z, int x, int y, bool* decoded = nullptr, const DecodePlan* plan = nullptr);
+    /* Whether get() would answer at once. A tile is kept for the plan it was decoded with (none: all of it); asked for with
+     * another, it is decoded again. */
+    bool cached(int z, int x, int y, const DecodePlan* plan = nullptr) const;
     /* The tile if it is kept (`out`, null when the source has none) and true; false, and nothing read, if it is not: for
      * a thread that must not wait. cached() then get() could find it gone in between, read by another thread. */
-    bool find(int z, int x, int y, std::shared_ptr<const MvtTile>& out);
+    bool find(int z, int x, int y, std::shared_ptr<const MvtTile>& out, const DecodePlan* plan = nullptr);
     void setLimit(size_t tiles);
     /* Also keep the decoded tiles under this many bytes (0, the start, is no limit): a tile is a few tens of KB to a few hundred, so
      * a count of tiles is no measure of memory. The tiles used last are kept; the one that was just read is always kept. */
@@ -45,6 +47,7 @@ public:
 private:
     struct Entry {
         std::shared_ptr<const MvtTile> tile; /* null: not available */
+        uint64_t plan = 0; /* DecodePlan::id it was decoded with */
         std::list<uint64_t>::iterator lru;
         size_t bytes = 0;
     };

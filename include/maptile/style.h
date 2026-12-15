@@ -102,6 +102,9 @@ public:
 
     const std::vector<StyleLabel>& labels() const { return _labels; }
 
+    /* Changes whenever a style is loaded: what is derived from the layers' filters is valid for one revision */
+    uint32_t revision() const { return _revision; }
+
     /* Palette entries as loaded, plus any override. Takes effect immediately. */
     void setColor(const std::string& name, const Color& color);
     bool color(const std::string& name, Color& out) const;
@@ -112,6 +115,7 @@ private:
     void resolve();
     void resolve(ColorRef& ref);
 
+    uint32_t _revision = 0;
     std::string _name;
     std::string _error;
     ColorRef _background;

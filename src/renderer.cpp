@@ -3,10 +3,13 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "maptile/renderer.h"
+#include "filter_matcher.h"
+#include "maptile/timing.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <unordered_map>
 
 namespace MapTile {
 
@@ -18,46 +21,6 @@ namespace {
     /* The start of a search for the smallest and the largest: every number is below the one and above the other */
     const float FLOAT_MAX = std::numeric_limits<float>::max();
     const double DBL_LIMIT = std::numeric_limits<double>::max();
-
-    /* A style filter bound to one tile layer: each value of the layer is
-     * tested once, so matching a feature is a few array lookups. */
-    struct FilterMatcher {
-        struct Term {
-            int key;
-            bool negate;
-            std::vector<uint8_t> ok; /* per value index */
-        };
-
-        std::vector<Term> terms;
-        bool impossible = false;
-
-        FilterMatcher(const MvtLayer& layer, const Filter& filter)
-        {
-            for (const auto& t : filter.terms) {
-                int key = layer.keyIndex(t.key.c_str());
-                if (key < 0) {
-                    if (!t.negate)
-                        impossible = true; /* nothing here has this property */
-                    continue;
-                }
-                Term term { key, t.negate, std::vector<uint8_t>(layer.values.size(), 0) };
-                for (size_t i = 0; i < layer.values.size(); i++)
-                    term.ok[i] = std::find(t.values.begin(), t.values.end(), layer.values[i].text) != t.values.end();
-                terms.push_back(std::move(term));
-            }
-        }
-
-        bool operator()(const MvtLayer& layer, const MvtFeature& f) const
-        {
-            for (const auto& t : terms) {
-                int v = layer.valueOf(f, t.key);
-                bool in = v >= 0 && t.ok[v];
-                if (in == t.negate)
-                    return false;
-            }
-            return true;
-        }
-    };
 
     Rect transformedBounds(const Matrix& m, float x0, float y0, float x1, float y1)
     {
@@ -135,15 +98,35 @@ int MapRenderer::tileLevel(float zoom) const
     return std::max(_store->minZoom(), std::min(_store->maxZoom(), z));
 }
 
-std::shared_ptr<const MvtTile> MapRenderer::loadTile(int z, int x, int y, bool& decoded)
+std::shared_ptr<const MvtTile> MapRenderer::loadTile(int z, int x, int y, bool& decoded, const DecodePlan* plan)
 {
-    return _store->get(z, x, y, &decoded);
+    return _store->get(z, x, y, &decoded, plan);
+}
+
+/* The plan for the zooms that tileLevel() maps to `level` */
+const DecodePlan* MapRenderer::planForLevel(int level)
+{
+    const float inf = 1e9f;
+    return planFor(level <= _store->minZoom() ? -inf : (float)level - 0.5f, level >= _store->maxZoom() ? inf : (float)level + 0.5f);
+}
+
+const DecodePlan* MapRenderer::planFor(float zoomLo, float zoomHi)
+{
+    if (_planRevision != _style.revision()) {
+        _plans.clear();
+        _planRevision = _style.revision();
+    }
+    std::shared_ptr<const DecodePlan>& p = _plans[std::make_pair(zoomLo, zoomHi)];
+    if (!p)
+        p = DecodePlan::build(_style, zoomLo, zoomHi);
+    return p.get();
 }
 
 std::vector<MapRenderer::FrameTile> MapRenderer::collectTiles(const Camera& cam, const RenderOptions& opt)
 {
     int z = tileLevel(cam.zoom);
     _stats.tileZoom = z;
+    const DecodePlan* plan = opt.pruneDecode ? planForLevel(z) : nullptr;
     const double n = std::exp2((double)z);
     /* tile range covering the (rotated) viewport */
     const float pad = 24;
@@ -173,7 +156,7 @@ std::vector<MapRenderer::FrameTile> MapRenderer::collectTiles(const Camera& cam,
             if (!transformedBounds(m, 0, 0, 1, 1).intersects(view))
                 continue;
             std::shared_ptr<const MvtTile> tile;
-            const bool cached = _store->find(z, tx, ty, tile);
+            const bool cached = _store->find(z, tx, ty, tile, plan);
             if (!cached && ((budget > 0 && decodedNow >= budget) || opt.onlyCached)) {
                 _stats.tilesPending++;
                 _pending.push_back({ z, tx, ty });
@@ -181,7 +164,7 @@ std::vector<MapRenderer::FrameTile> MapRenderer::collectTiles(const Camera& cam,
             }
             if (!cached) {
                 bool decoded = false;
-                tile = loadTile(z, tx, ty, decoded);
+                tile = loadTile(z, tx, ty, decoded, plan);
                 decodedNow += decoded;
             }
             if (!tile) {
@@ -214,10 +197,63 @@ void MapRenderer::renderLabels(Canvas& canvas, const Camera& cam, const RenderOp
     canvas.endFrame();
 }
 
-std::vector<TileId> MapRenderer::uncachedTiles(const Camera& cam)
+int MapRenderer::displayLevel(float zoom) const
+{
+    return std::max(_store->minZoom(), std::min(22, (int)std::floor(zoom + 0.5f)));
+}
+
+std::vector<MapRenderer::TileRef> MapRenderer::visibleTiles(const Camera& cam, float pad) const
+{
+    std::vector<TileRef> out;
+    const int z = displayLevel(cam.zoom);
+    const double n = std::exp2((double)z);
+    Vec2 corners[4] = { { -pad, -pad }, { cam.viewW + pad, -pad }, { cam.viewW + pad, cam.viewH + pad }, { -pad, cam.viewH + pad } };
+    double minX = 1e30, minY = 1e30, maxX = -1e30, maxY = -1e30;
+    for (const Vec2& c : corners) {
+        WorldPos w = cam.toWorld(c);
+        minX = std::min(minX, w.x);
+        minY = std::min(minY, w.y);
+        maxX = std::max(maxX, w.x);
+        maxY = std::max(maxY, w.y);
+    }
+    const int tx0 = std::max(0, (int)std::floor(minX * n)), tx1 = std::min((int)n - 1, (int)std::floor(maxX * n));
+    const int ty0 = std::max(0, (int)std::floor(minY * n)), ty1 = std::min((int)n - 1, (int)std::floor(maxY * n));
+    const double S = cam.worldToPixel();
+    const Matrix base = Matrix::translate(cam.anchor.x, cam.anchor.y) * Matrix::rotate(-cam.bearing);
+    const Rect view { -pad, -pad, cam.viewW + pad, cam.viewH + pad };
+    for (int ty = ty0; ty <= ty1 && out.size() < 96; ty++) {
+        for (int tx = tx0; tx <= tx1 && out.size() < 96; tx++) {
+            const double ux = (tx / n - cam.center.x) * S, uy = (ty / n - cam.center.y) * S;
+            Matrix m = base * Matrix::translate((float)ux, (float)uy) * Matrix::scale((float)(S / n), (float)(S / n));
+            if (!transformedBounds(m, 0, 0, 1, 1).intersects(view))
+                continue;
+            out.push_back({ z, tx, ty, ux, uy, (float)(S / n / TILE_PIXELS), m.apply({ 0.5f, 0.5f }) });
+        }
+    }
+    return out;
+}
+
+MapRenderer::TileRef MapRenderer::tileRef(const Camera& cam, int level, int x, int y) const
+{
+    const double n = std::exp2((double)level);
+    const double S = cam.worldToPixel();
+    const double ux = (x / n - cam.center.x) * S, uy = (y / n - cam.center.y) * S;
+    const Matrix m = Matrix::translate(cam.anchor.x, cam.anchor.y) * Matrix::rotate(-cam.bearing) * Matrix::translate((float)ux, (float)uy)
+        * Matrix::scale((float)(S / n), (float)(S / n));
+    return { level, x, y, ux, uy, (float)(S / n / TILE_PIXELS), m.apply({ 0.5f, 0.5f }) };
+}
+
+bool MapRenderer::decodeTile(const TileId& t, bool prune)
+{
+    bool decoded = false;
+    return loadTile(t.z, t.x, t.y, decoded, prune ? planForLevel(t.z) : nullptr) != nullptr;
+}
+
+std::vector<TileId> MapRenderer::uncachedTiles(const Camera& cam, bool prune)
 {
     RenderOptions opt;
     opt.onlyCached = true;
+    opt.pruneDecode = prune;
     const RenderStats stats = _stats;
     collectTiles(cam, opt);
     _stats = stats;
@@ -240,7 +276,10 @@ bool MapRenderer::drawBitmapTile(Canvas& canvas, int level, int x, int y, float 
     const double px = (double)bitmapPixels(level, zoom);
     const int size = (int)std::ceil(px) + 2 * bleed;
     bool decoded = false;
-    const std::shared_ptr<const MvtTile> tile = loadTile(zs, sx, sy, decoded);
+    /* the plan of the level that the data is of, so that the tiles that the labels use are not decoded again */
+    const int dataLevel = std::min(std::max(level, _store->minZoom()), _store->maxZoom());
+    const DecodePlan* plan = opt.pruneDecode ? planForLevel(dataLevel) : nullptr;
+    const std::shared_ptr<const MvtTile> tile = loadTile(zs, sx, sy, decoded, plan);
     canvas.beginFrame((float)size, (float)size, _style.background());
     if (tile) {
         const double ox = (double)(x - (sx << d)) * px, oy = (double)(y - (sy << d)) * px;
@@ -250,8 +289,10 @@ bool MapRenderer::drawBitmapTile(Canvas& canvas, int level, int x, int y, float 
         Camera cam;
         cam.zoom = zoom;
         cam.viewW = cam.viewH = (float)size;
+        const uint32_t tLayers = segBegin();
         for (const StyleLayer& layer : _style.layers())
             drawLayer(canvas, layer, tiles, cam, opt);
+        segEnd(tLayers, &TileTiming::layersUs);
     }
     canvas.endFrame();
     return true;

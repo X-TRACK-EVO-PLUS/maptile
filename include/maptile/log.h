@@ -19,8 +19,8 @@
  * problem. A tile that is just not in the data (a place without roads) is not a fault and is not logged.
  *
  * Thread safety: the handler is called on the thread that logs, and several threads log (the decoding of tiles runs on the
- * threads of BitmapPool). Set the handler and the level before the threads start; the function must be safe to call from
- * any thread.
+ * threads of BitmapPool). Set the handler before the threads start; the function must be safe to call from any thread. The level
+ * may be changed at any time, from any thread.
  *
  * Cost: a message is formatted on the stack, in MAPTILE_LOG_BUFFER bytes (longer messages are cut), and only when its level
  * is on. MAPTILE_LOG_LEVEL removes the calls from the build: 0 none, 1 errors, 2 + warnings, 3 + info, 4 + debug (the
@@ -62,7 +62,7 @@ typedef void (*LogHandler)(LogLevel level, const char* message, void* user);
 /// Where the messages go; nullptr drops them (this is the state at the start). `user` is passed back to the function.
 void setLogHandler(LogHandler handler, void* user = nullptr);
 
-/// The worst level that is not passed on any more; Warn at the start
+/// The worst level that is passed on; Warn at the start. May be changed while the library is in use.
 void setLogLevel(LogLevel level);
 LogLevel logLevel();
 

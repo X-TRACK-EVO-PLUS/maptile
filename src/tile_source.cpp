@@ -4,6 +4,7 @@
  */
 #include "maptile/tile_source.h"
 #include "maptile/log.h"
+#include "maptile/timing.h"
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -108,8 +109,10 @@ bool DirectorySource::getTile(int z, int x, int y, std::vector<uint8_t>& out)
         MAPTILE_LOGE("tile %d/%d/%d: the path does not fit in %u bytes", z, x, y, (unsigned)sizeof path);
         return false;
     }
+    const uint32_t tRead = segBegin();
     FILE* f = std::fopen(path, "rb");
     if (!f) {
+        segEnd(tRead, &TileTiming::readUs);
         /* a tile that is not there is normal (the map has holes); anything else is the system refusing */
         if (errno != ENOENT && errno != ENOTDIR)
             MAPTILE_LOGE("tile %s: cannot open: %s", path, std::strerror(errno));
@@ -134,7 +137,16 @@ bool DirectorySource::getTile(int z, int x, int y, std::vector<uint8_t>& out)
         MAPTILE_LOGE("tile %s: read failed: %s", path, std::ferror(f) ? std::strerror(errno) : "the file is cut short");
     if (std::fclose(f) != 0)
         MAPTILE_LOGW("tile %s: close failed: %s", path, std::strerror(errno));
-    return ok && gunzipMaybe(raw.data(), raw.size(), out);
+    segEnd(tRead, &TileTiming::readUs);
+    const uint32_t tGunzip = segBegin();
+    const uint32_t bytesIn = (uint32_t)raw.size();
+    const bool got = ok && gunzipMaybe(raw.data(), raw.size(), out);
+    segEnd(tGunzip, &TileTiming::gunzipUs);
+    if (g_tileTiming) {
+        g_tileTiming->bytesIn = bytesIn;
+        g_tileTiming->bytesRaw = (uint32_t)out.size();
+    }
+    return got;
 }
 
 bool LayeredSource::getTile(int z, int x, int y, std::vector<uint8_t>& out)

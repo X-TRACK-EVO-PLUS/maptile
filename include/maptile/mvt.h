@@ -11,6 +11,7 @@
 
 namespace MapTile {
 
+struct DecodePlan;
 /// The size of the grid that the coordinates of a tile are on, when the layer does not say (spec 2.1: 4096)
 const uint32_t MVT_DEFAULT_EXTENT = 4096;
 
@@ -73,8 +74,9 @@ struct MvtTile {
     size_t memoryBytes() const;
 };
 
-/* Returns false on malformed input; `out` then holds what was decoded so far. */
-bool decodeMvt(const uint8_t* data, size_t size, MvtTile& out);
+/* Returns false on malformed input; `out` then holds what was decoded so far. With a plan, only the layers and features
+ * it lists are kept (their order is unchanged); without one, everything is. */
+bool decodeMvt(const uint8_t* data, size_t size, MvtTile& out, const DecodePlan* plan = nullptr);
 
 } // namespace MapTile
 

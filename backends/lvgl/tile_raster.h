@@ -1,0 +1,165 @@
+/*
+ * MIT License
+ * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
+ */
+#ifndef MAPTILE_TILE_RASTER_H
+#define MAPTILE_TILE_RASTER_H
+#include "lvgl/lvgl.h"
+#include "lvgl_canvas.h"
+#include "maptile/renderer.h"
+#include <vector>
+
+namespace MapTile {
+
+/*
+ * Tiles kept as bitmaps (RGB565, 256 px and `bleed` px more on each side), put on the screen with a transform each frame.
+ * While the camera moves a frame is only that: the bitmaps that exist, the background where one does not. Once it has
+ * stood still for `debounceMs`, pump() draws the missing tiles, nearest to the middle first, as many as fit in `budgetMs`
+ * (at least one) per call, so that a view fills in over several frames and no frame waits for all of it.
+ * A tile of the level the camera is at that has no bitmap yet is covered by a bitmap of another level that does exist, the
+ * coarser one first (scaled up, so soft), or else the finer ones, and the bitmaps of the level itself are drawn over those as
+ * they come in. Nothing is drawn for a tile that has one. Such a bitmap is the first to go when a slot is needed.
+ * Labels are not in the bitmaps. At rest they are laid out (collision, filter, text sizes) from the tiles that are decoded,
+ * and each placed label is kept with its world anchor. While the camera moves, and while the tiles it uncovered are drawn,
+ * only those anchors are projected and the label bitmaps put at them, upright: no layout, no collision. The layout is done
+ * again when the camera has stood still, and once during a gesture that has gone far from where the last one was made.
+ * Everything runs on the thread that calls it.
+ */
+class TileRaster {
+public:
+    struct Options {
+        uint32_t debounceMs = 150;
+        uint32_t budgetMs = 40;
+        int capacity = 24;
+        int bleed = 2;
+        bool pruneDecode = true;
+        bool labelsWhileMoving = true; /* the kept layout, drawn while the camera moves; false: no labels then */
+    };
+
+    struct Stats {
+        uint32_t hits = 0, misses = 0; /* of the last draw() */
+        uint32_t rendered = 0; /* tiles drawn, in all */
+        uint32_t lastPumpTiles = 0, lastPumpMs = 0, lastPumpDecoded = 0, lastPumpLabels = 0;
+        uint32_t standIns = 0; /* tiles of other levels drawn in the last draw() for tiles that are not there yet */
+        uint32_t labelsDrawn = 0, relayouts = 0; /* of the last draw(); layouts made while the camera moved, in all */
+    };
+
+    TileRaster(MapRenderer& renderer, const Style& style, const Options& options);
+    ~TileRaster();
+    TileRaster(const TileRaster&) = delete;
+    TileRaster& operator=(const TileRaster&) = delete;
+
+    void setOptions(const Options& o) { _opt = o; }
+
+    /* The camera moved, zoomed or turned */
+    void touch()
+    {
+        _lastMove = lv_tick_get();
+        _labelsTried.clear();
+        _settled = false;
+    }
+
+    bool moving() const { return lv_tick_elaps(_lastMove) < _opt.debounceMs; }
+
+    /* Background, bitmaps, labels, onto `layer`; `coords` is the map's area on it */
+    void draw(lv_layer_t* layer, const lv_area_t& coords, const Camera& camera, LvglCanvas::FontResolver fonts, bool labels);
+    /* Draw what the last draw() found missing, if the camera stands still. Returns the tiles drawn. */
+    int pump(const Camera& camera, LvglCanvas::FontResolver fonts);
+
+    bool complete() const { return _missing == 0; }
+
+    /* Forget every bitmap (the memory is kept for the next ones) */
+    void clear()
+    {
+        _frozen.clear();
+        _frozenIcons.clear();
+        _frozenValid = false;
+        for (Entry& e : _entries)
+            e.level = -1;
+        _labelsTried.clear();
+        _settled = false;
+    }
+
+    /* The icons that labels may use; null for none. Whoever frees or reopens the set must clear() the raster first, which holds
+     * pointers into it. */
+    void setIcons(IconSet* icons)
+    {
+        _icons = icons;
+        clear();
+    }
+
+    const Stats& stats() const { return _stats; }
+
+    size_t bitmapBytes() const;
+
+    size_t labelBytes() const { return _labelCache.bytes(); }
+
+    size_t labelBitmaps() const { return _labelCache.size(); }
+
+    size_t bitmaps() const;
+
+private:
+    struct Entry {
+        int level = -1, x = 0, y = 0;
+        lv_draw_buf_t* buf = nullptr;
+        uint32_t used = 0; /* frame it was last put on the screen in */
+        uint32_t stamp = 0;
+        bool stand_in = false; /* put on the screen last time in place of a tile of another level */
+    };
+
+    Entry* find(int level, int x, int y);
+    Entry* take(); /* a slot to draw into */
+    bool renderTile(const MapRenderer::TileRef& t, LvglCanvas::FontResolver fonts);
+    /* Lay the labels out on this camera and keep where they went, as world positions. `liveOnly`: leave out those whose bitmap
+     * is not made yet, instead of drawing them the long way. */
+    void layoutLabels(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, LvglCanvas::FontResolver fonts, bool liveOnly);
+    float frozenDistance(const Camera& cam) const;
+    void drawStandIns(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, const std::vector<MapRenderer::TileRef>& absent);
+    void drawFrozenLabels(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam);
+    void blit(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, const MapRenderer::TileRef& t, const Entry& e);
+
+    MapRenderer& _renderer;
+    const Style& _style;
+    Options _opt;
+    std::vector<Entry> _entries;
+    uint32_t _frame = 0;
+    uint32_t _lastMove = 0;
+    uint32_t _missing = 0;
+    bool _settled = false; /* pump() found nothing to do since the camera last moved */
+    std::vector<TileId> _labelsTried;
+
+    /* When each tile of the view was first found without a bitmap, for the log of how long it took to come */
+    struct Missing {
+        int level, x, y;
+        uint32_t tick;
+    };
+
+    std::vector<Missing> _missingSince;
+
+    /* The labels of the last layout */
+    struct FrozenLabel {
+        double wx, wy; /* world position of the middle of the text */
+        uint64_t key; /* of its bitmap in the label cache */
+        lv_point_t size;
+    };
+
+    std::vector<FrozenLabel> _frozen;
+
+    struct FrozenIcon {
+        double wx, wy; /* world position of the middle of the icon */
+        const IconSet::Icon* icon;
+        float size;
+        Color color;
+    };
+
+    std::vector<FrozenIcon> _frozenIcons;
+    IconSet* _icons = nullptr;
+    bool _frozenValid = false; /* a layout was made, whether or not it placed anything */
+    WorldPos _frozenCenter;
+    Stats _stats;
+    LabelCache _labelCache;
+};
+
+} // namespace MapTile
+
+#endif // MAPTILE_TILE_RASTER_H

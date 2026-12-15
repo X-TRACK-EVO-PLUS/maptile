@@ -1,0 +1,40 @@
+{
+ "size": 24,
+ "format": "a8",
+ "min_zoom": 14,
+ "icon_size": [[14, 12], [17, 16]],
+ "categories": [
+  {"id": "poi-food", "key": "amenity", "color": "#C77400", "icons": {
+    "restaurant": "amenity/restaurant.svg", "cafe": "amenity/cafe.svg", "fast_food": "amenity/fast_food.svg",
+    "bar": "amenity/bar.svg", "pub": "amenity/pub.svg", "ice_cream": "amenity/ice_cream.svg"}},
+  {"id": "poi-public", "key": "amenity", "color": "#734A08", "icons": {
+    "bank": "amenity/bank.svg", "atm": "amenity/atm.svg", "toilets": "amenity/toilets.svg", "fountain": "amenity/fountain.svg",
+    "place_of_worship": "amenity/place_of_worship.svg", "police": "amenity/police.svg", "fire_station": "amenity/firestation.svg",
+    "post_office": "amenity/post_office.svg", "post_box": "amenity/post_box.svg", "library": "amenity/library.svg",
+    "theatre": "amenity/theatre.svg", "cinema": "amenity/cinema.svg", "community_centre": "amenity/community_centre.svg",
+    "telephone": "amenity/telephone.svg", "parking": "amenity/parking.svg", "fuel": "amenity/fuel.svg",
+    "taxi": "amenity/taxi.svg", "charging_station": "amenity/charging_station.svg"}},
+  {"id": "poi-health", "key": "amenity", "color": "#DA0092", "icons": {
+    "hospital": "amenity/hospital.svg", "pharmacy": "amenity/pharmacy.svg", "dentist": "amenity/dentist.svg",
+    "doctors": "amenity/doctors.svg"}},
+  {"id": "poi-shop", "key": "shop", "color": "#AC39AC", "icons": {
+    "convenience": "shop/convenience.svg", "supermarket": "shop/supermarket.svg", "clothes": "shop/clothes.svg",
+    "bakery": "shop/bakery.svg", "hairdresser": "shop/hairdresser.svg", "department_store": "shop/department_store.svg",
+    "car": "shop/car.svg", "greengrocer": "shop/greengrocer.svg", "mobile_phone": "shop/mobile_phone.svg",
+    "bicycle": "shop/bicycle.svg", "gift": "shop/gift.svg", "beauty": "shop/beauty.svg", "jewelry": "shop/jewelry.svg",
+    "optician": "shop/optician.svg", "laundry": "shop/laundry.svg", "sports": "shop/sports.svg",
+    "beverages": "shop/beverages.svg", "stationery": "shop/stationery.svg"}},
+  {"id": "poi-stay", "key": "tourism", "color": "#0092DA", "icons": {
+    "hotel": "tourism/hotel.svg", "hostel": "tourism/hostel.svg", "motel": "tourism/motel.svg",
+    "guest_house": "tourism/guest_house.svg"}},
+  {"id": "poi-sight", "key": "tourism", "color": "#734A08", "icons": {
+    "museum": "tourism/museum.svg", "artwork": "tourism/artwork.svg", "viewpoint": "tourism/viewpoint.svg",
+    "picnic": "tourism/picnic.svg"}},
+  {"id": "poi-history", "key": "historic", "color": "#734A08", "icons": {
+    "monument": "historic/monument.svg", "memorial": "historic/memorial.svg", "castle": "historic/castle.svg",
+    "shrine": "historic/shrine.svg", "ruins": "historic/archaeological_site.svg"}},
+  {"id": "poi-leisure", "key": "leisure", "color": "#2E8B57", "icons": {
+    "sports_centre": "leisure/fitness.svg", "playground": "leisure/playground.svg", "swimming_pool": "leisure/water_park.svg"}}
+ ],
+ "alias": {}
+}

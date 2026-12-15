@@ -38,8 +38,117 @@ namespace {
     /* Project one part into `batch`, dropping vertices closer than the
      * tolerance to the previous one. Returns false (and adds nothing) if too
      * little is left to draw. */
+    /* How far outside the view a part may reach, in pixels. A feature that is drawn many times larger than its tile (the tile
+     * of a level that the data does not have, drawn from the data of the last one) has vertices tens of thousands of pixels
+     * away, and the tessellation of the GPU does not hold up with them: it hangs. What is past the margin is cut away. */
+    const float CLIP_MARGIN = 64;
+
+    /* The ring `in` cut to `r` (Sutherland-Hodgman, one side of the rectangle at a time) */
+    void clipRing(const std::vector<Vec2>& in, const Rect& r, std::vector<Vec2>& out)
+    {
+        std::vector<Vec2> a = in, b;
+        for (int side = 0; side < 4 && !a.empty(); side++) {
+            auto inside = [&](Vec2 p) {
+                return side == 0 ? p.x >= r.x0 : side == 1 ? p.x <= r.x1
+                    : side == 2                            ? p.y >= r.y0
+                                                           : p.y <= r.y1;
+            };
+            auto cut = [&](Vec2 p, Vec2 q) {
+                if (side < 2) {
+                    const float x = side == 0 ? r.x0 : r.x1;
+                    return Vec2 { x, p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x) };
+                }
+                const float y = side == 2 ? r.y0 : r.y1;
+                return Vec2 { p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y), y };
+            };
+            b.clear();
+            for (size_t i = 0; i < a.size(); i++) {
+                const Vec2 cur = a[i], prev = a[(i + a.size() - 1) % a.size()];
+                if (inside(cur)) {
+                    if (!inside(prev))
+                        b.push_back(cut(prev, cur));
+                    b.push_back(cur);
+                } else if (inside(prev)) {
+                    b.push_back(cut(prev, cur));
+                }
+            }
+            a.swap(b);
+        }
+        out.swap(a);
+    }
+
+    /* The part of the segment p-q that is inside `r` as the range [t0, t1] of it (Liang-Barsky); false if none is */
+    bool clipSegment(Vec2 p, Vec2 q, const Rect& r, float& t0, float& t1)
+    {
+        t0 = 0;
+        t1 = 1;
+        /* for each side of the rectangle: how fast the segment goes towards the outside of it (d, negative: it goes in), and how far
+         * the start is inside it (dist, negative: outside) */
+        const float d[4] = { p.x - q.x, q.x - p.x, p.y - q.y, q.y - p.y };
+        const float dist[4] = { p.x - r.x0, r.x1 - p.x, p.y - r.y0, r.y1 - p.y };
+        for (int i = 0; i < 4; i++) {
+            if (d[i] == 0) {
+                if (dist[i] < 0)
+                    return false;
+                continue;
+            }
+            const float t = dist[i] / d[i];
+            if (d[i] < 0)
+                t0 = std::max(t0, t);
+            else
+                t1 = std::min(t1, t);
+            if (t0 > t1)
+                return false;
+        }
+        return true;
+    }
+
+    /* The part that was just collected into `batch`, if it reaches past `clip`, cut to it: a ring stays one ring, a line becomes the
+     * pieces of it that are inside */
+    void clipLastPart(PathBatch& batch, bool ring, const Rect& clip)
+    {
+        const std::vector<Vec2> whole(batch.pts.end() - (long)batch.count(), batch.pts.end());
+        batch.rollback();
+        if (ring) {
+            std::vector<Vec2> cut;
+            clipRing(whole, clip, cut);
+            if (cut.size() < 3)
+                return;
+            batch.begin();
+            for (const Vec2& v : cut)
+                batch.add(v);
+            batch.end(true);
+            return;
+        }
+        std::vector<Vec2> piece;
+        auto flush = [&]() {
+            if (piece.size() >= 2) {
+                batch.begin();
+                for (const Vec2& v : piece)
+                    batch.add(v);
+                batch.end(false);
+            }
+            piece.clear();
+        };
+        for (size_t i = 0; i + 1 < whole.size(); i++) {
+            float t0, t1;
+            if (!clipSegment(whole[i], whole[i + 1], clip, t0, t1)) {
+                flush();
+                continue;
+            }
+            const Vec2 a = whole[i], d { whole[i + 1].x - a.x, whole[i + 1].y - a.y };
+            const Vec2 enter { a.x + d.x * t0, a.y + d.y * t0 }, leave { a.x + d.x * t1, a.y + d.y * t1 };
+            if (piece.empty() || t0 > 0)
+                piece.push_back(enter);
+            piece.push_back(leave);
+            if (t1 < 1)
+                flush();
+        }
+        flush();
+    }
+
     bool emitPart(PathBatch& batch, const MvtLayer& layer, uint32_t part, const Matrix& m, float tolSq, bool ring,
-        float minExtent)
+        float minExtent, const Rect& clip)
     {
         uint32_t a = layer.partBegin(part), b = layer.partEnd(part);
         batch.begin();
@@ -72,6 +181,11 @@ namespace {
         if (n < (ring ? 3u : 2u) || tiny) {
             batch.rollback();
             return false;
+        }
+        if (minX < clip.x0 || minY < clip.y0 || maxX > clip.x1 || maxY > clip.y1) {
+            const size_t before = batch.ends.size();
+            clipLastPart(batch, ring, clip);
+            return batch.ends.size() > before;
         }
         batch.end(ring);
         return true;
@@ -323,6 +437,7 @@ void MapRenderer::drawLayer(Canvas& canvas, const StyleLayer& layer, const std::
     const float lineMin = line && zoom < 12.0f ? 1.0f + far * 1.5f : 0.0f;
     const float cull = width + 2;
     const Rect view { -cull, -cull, cam.viewW + cull, cam.viewH + cull };
+    const Rect clip { view.x0 - CLIP_MARGIN, view.y0 - CLIP_MARGIN, view.x1 + CLIP_MARGIN, view.y1 + CLIP_MARGIN };
     _batch.clear();
     for (const FrameTile& ft : tiles) {
         const MvtLayer* ml = ft.tile->find(layer.source);
@@ -345,7 +460,7 @@ void MapRenderer::drawLayer(Canvas& canvas, const StyleLayer& layer, const std::
             _stats.features++;
             const bool ring = f.type == MvtFeature::POLYGON;
             for (uint32_t p = f.part0; p < f.part0 + f.partN; p++)
-                emitPart(_batch, *ml, p, m, tolSq, ring, line ? lineMin : 1.0f);
+                emitPart(_batch, *ml, p, m, tolSq, ring, line ? lineMin : 1.0f, clip);
         }
     }
     if (_batch.empty())

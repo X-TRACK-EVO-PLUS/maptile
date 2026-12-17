@@ -77,7 +77,7 @@ void LvglCanvas::stroke(const PathBatch& paths, const LineStyle& s)
 {
     if (!_dsc)
         _dsc = lv_vector_dsc_create(_layer);
-    lv_vector_dsc_t* dsc = _dsc;
+    lv_draw_vector_dsc_t* dsc = _dsc;
     lv_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
     lv_vector_dsc_set_stroke_color(dsc, lvColor(s.color));
     lv_vector_dsc_set_stroke_opa(dsc, s.color.a);

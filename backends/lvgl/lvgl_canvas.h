@@ -75,7 +75,7 @@ private:
  * wherever you hold an lv_layer_t) and pass it to MapRenderer::render().
  *
  * `origin` is where the map viewport's top-left corner sits in layer
- * coordinates. fill() and stroke() collect their shapes in one lv_vector_dsc_t that is drawn at endFrame() or before
+ * coordinates. fill() and stroke() collect their shapes in one lv_draw_vector_dsc_t that is drawn at endFrame() or before
  * the first text, so that ThorVG gets a frame's shapes at once. The font for each text role is chosen by the application,
  * which is where font families, variable weights and theme changes live.
  */
@@ -150,7 +150,7 @@ public:
 private:
     void addBatch(const PathBatch& b, bool split);
     void submit();
-    lv_vector_dsc_t* _dsc = nullptr;
+    lv_draw_vector_dsc_t* _dsc = nullptr;
     void drawLabel(Vec2 center, const char* utf8, const lv_font_t* font, const Color& color, lv_point_t size);
 
     LabelCache* _labelCache = nullptr;

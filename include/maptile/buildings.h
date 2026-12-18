@@ -24,6 +24,12 @@ struct BuildingOptions {
     bool synthetic = true;
     /* 1: all walls are one colour; 2: the walls that face to the light are lighter, which costs one more fill for each building */
     int wallShades = 2;
+    /*
+     * Buildings that are at about the same distance and go to one fill, of the walls and of the roofs: a fill is the dearest part
+     * of a building (on a device, a draw of its own), and a building is drawn over the ones behind it only as far as the group
+     * goes, where the walls of all of them come before the roofs of all of them. 1: a building is a group.
+     */
+    int groupSize = 8;
     /* A footprint smaller than this on the screen is not raised, pixels */
     float minPixels = 3.0f;
     /* The plan of the zoom that the bitmaps of the tiles were decoded with, so that the tiles are found */

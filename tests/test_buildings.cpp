@@ -298,3 +298,30 @@ TEST_CASE("Buildings: the heights that a tile gives in other ways")
     CHECK(Fills::highest(byLevels.fills.back()) < Fills::highest(byRender.fills.back())); /* 32 m over 25 m */
     (void)levels;
 }
+
+TEST_CASE("Buildings: buildings at about one distance share a fill")
+{
+    std::vector<tb::Feature> features;
+    for (int i = 0; i < 6; i++)
+        features.push_back(tb::polygon(square(1000 + i * 300, 2248, 200), { { 0, 0 } }));
+    const tb::Layer layer = buildings(features);
+    BuildingStats grouped, alone;
+    BuildingOptions each = plain();
+    each.groupSize = 1;
+    const Fills one = draw(layer, tiltedCamera(), each, &alone);
+    const Fills many = draw(layer, tiltedCamera(), plain(), &grouped);
+    CHECK(alone.drawn == 6);
+    CHECK(grouped.drawn == 6);
+    CHECK(grouped.walls == alone.walls);
+    /* a fill each for the lit walls, the dark walls and the roofs, instead of those for each building */
+    CHECK(many.fills.size() == 3);
+    CHECK(one.fills.size() > many.fills.size());
+    CHECK(many.fills.back().batch.ends.size() == 6);
+    /* the same quads whichever way they are grouped */
+    size_t wallsOne = 0, wallsMany = 0;
+    for (const Fills::Fill& f : one.fills)
+        wallsOne += f.batch.ends.size();
+    for (const Fills::Fill& f : many.fills)
+        wallsMany += f.batch.ends.size();
+    CHECK(wallsOne == wallsMany);
+}

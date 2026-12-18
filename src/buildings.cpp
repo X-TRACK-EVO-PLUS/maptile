@@ -67,6 +67,20 @@ namespace {
 
     Color shade(const Color& c, float k) { return { (uint8_t)std::min(255.0f, c.r * k), (uint8_t)std::min(255.0f, c.g * k), (uint8_t)std::min(255.0f, c.b * k), c.a }; }
 
+    /* What a batch held, to cut it back to when a building turns out not to be drawable half way */
+    struct Mark {
+        size_t pts, rings;
+    };
+
+    Mark markOf(const PathBatch& b) { return { b.pts.size(), b.ends.size() }; }
+
+    void cutBack(PathBatch& b, const Mark& m)
+    {
+        b.pts.resize(m.pts);
+        b.ends.resize(m.rings);
+        b.closed.resize(m.rings);
+    }
+
     /* A quad as a closed ring of the one winding, whichever way its corners were given */
     void addQuad(PathBatch& batch, Vec2 a, Vec2 b, Vec2 c, Vec2 d)
     {
@@ -198,13 +212,30 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
 
     std::vector<Ring> rings;
     std::vector<Vec2> pts;
+    int inGroup = 0;
+    /* the walls of a group, then its roofs, so that the roof of a building of the group is over the walls of the ones behind it */
+    auto flush = [&]() {
+        if (!dark.empty()) {
+            canvas.fill(dark, darkWall);
+            _buildingStats.fills++;
+        }
+        if (!lit.empty()) {
+            canvas.fill(lit, litWall);
+            _buildingStats.fills++;
+        }
+        if (!roof.empty()) {
+            canvas.fill(roof, roofColor);
+            _buildingStats.fills++;
+        }
+        roof.clear();
+        lit.clear();
+        dark.clear();
+        inGroup = 0;
+    };
     /* the farthest first, so that a near building covers a far one */
     for (size_t ci = cands.size(); ci-- > 0;) {
         const Source& s = sources[cands[ci].source];
         const MvtFeature& f = s.layer->features[cands[ci].feature];
-        roof.clear();
-        lit.clear();
-        dark.clear();
         /* the rings of the footprint, in the flat view from the centre, and the area that the outer ones cover */
         rings.clear();
         pts.clear();
@@ -241,6 +272,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         }
         const float height = metres / metresPerPixel * opt.heightScale;
 
+        const Mark roofMark = markOf(roof), litMark = markOf(lit), darkMark = markOf(dark);
         bool placed = true;
         int walls = 0;
         for (const Ring& r : rings) {
@@ -275,21 +307,18 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
                 walls++;
             }
         }
-        if (!placed)
+        if (!placed) {
+            cutBack(roof, roofMark);
+            cutBack(lit, litMark);
+            cutBack(dark, darkMark);
             continue;
-        if (!dark.empty()) {
-            canvas.fill(dark, darkWall);
-            _buildingStats.fills++;
         }
-        if (!lit.empty()) {
-            canvas.fill(lit, litWall);
-            _buildingStats.fills++;
-        }
-        canvas.fill(roof, roofColor);
-        _buildingStats.fills++;
         _buildingStats.walls += walls;
         _buildingStats.drawn++;
+        if (++inGroup >= std::max(1, opt.groupSize))
+            flush();
     }
+    flush();
 }
 
 } // namespace MapTile

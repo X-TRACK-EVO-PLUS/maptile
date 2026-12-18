@@ -4,6 +4,7 @@
  */
 #ifndef MAPTILE_RENDERER_H
 #define MAPTILE_RENDERER_H
+#include "maptile/buildings.h"
 #include "maptile/camera.h"
 #include "maptile/canvas.h"
 #include "maptile/mvt.h"
@@ -112,11 +113,22 @@ public:
      * has none. */
     bool decodeTile(const TileId& tile, bool prune = false);
 
+    /*
+     * The buildings of the tiles that are decoded, as prisms over the ground of a tilted view (nothing for a view that is not
+     * tilted): walls that face the eye, then a roof, the farthest first. For the canvas of an object over the bitmaps of the
+     * tiles; labels go over it. The colour is that of the style's layer of "buildings".
+     */
+    void drawBuildings(Canvas& canvas, const Camera& camera, const BuildingOptions& options = BuildingOptions());
+
+    const BuildingStats& buildingStats() const { return _buildingStats; }
+
     void resetStats() { _stats = RenderStats(); }
 
     const RenderStats& stats() const { return _stats; }
 
 private:
+    BuildingStats _buildingStats;
+
     struct FrameTile {
         int x, y;
         std::shared_ptr<const MvtTile> tile;

@@ -26,6 +26,11 @@ struct Tilt {
 
     /* False for a point that is on or behind the eye's plane: it has no place on the screen */
     bool project(Vec2 p, Vec2& out) const;
+    /* Where a point of the flat view that is `height` pixels over the ground is seen: up the screen by sin(pitch) height, and nearer */
+    bool project(Vec2 p, float height, Vec2& out) const;
+    /* Where the eye is over the flat view, from the centre (the height of it is eye cos(pitch)): a wall is seen from the side that
+     * this point is on */
+    Vec2 eyeOnGround() const;
     /* The point of the flat view that is seen at `s`, from the centre. False at or above the horizon, where there is none. */
     bool unproject(Vec2 s, Vec2& out) const;
     /* Like unproject(), but for a point that is above the horizon or further than `farY` up (negative, from the centre): the point

@@ -22,6 +22,19 @@ bool Tilt::project(Vec2 p, Vec2& out) const
     return true;
 }
 
+bool Tilt::project(Vec2 p, float height, Vec2& out) const
+{
+    const float rad = pitch * (float)DEG_TO_RAD;
+    const float sp = std::sin(rad), cp = std::cos(rad);
+    const float depth = eye - (p.y * sp + height * cp);
+    if (depth < eye * MIN_DEPTH_RATIO)
+        return false;
+    out = { eye * p.x / depth, eye * (p.y * cp - height * sp) / depth };
+    return true;
+}
+
+Vec2 Tilt::eyeOnGround() const { return { 0, eye * std::sin(pitch * (float)DEG_TO_RAD) }; }
+
 bool Tilt::unproject(Vec2 s, Vec2& out) const
 {
     const float rad = pitch * (float)DEG_TO_RAD;

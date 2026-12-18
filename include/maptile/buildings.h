@@ -1,0 +1,41 @@
+/*
+ * MIT License
+ * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
+ */
+#ifndef MAPTILE_BUILDINGS_H
+#define MAPTILE_BUILDINGS_H
+
+namespace MapTile {
+/*
+ * Buildings raised over a tilted view: the footprints of the "buildings" layer of the tiles, drawn as walls and a roof by
+ * MapRenderer::drawBuildings(). Only tiles that are decoded are used, so that a frame does not wait for one.
+ */
+struct BuildingOptions {
+    /* Below this zoom there are none, as the style's own layer of buildings */
+    float minZoom = 14.5f;
+    /* The ground further up the screen than this, in heights of the view, is not raised: it is far, and the fog is over it */
+    float farFrac = 0.8f;
+    /* The nearest of the buildings in view that are drawn: each is a few fills, so that a bound on them is one on the frame */
+    int maxBuildings = 120;
+    /* Heights are multiplied by this: 1 is the height they have, in metres, on the ground of the map */
+    float heightScale = 1.0f;
+    /* A building with no height in its tile gets one from where it is and how big it is, the same on every frame. False: it is
+     * left flat, which is how it is already drawn in the bitmap of the tile. */
+    bool synthetic = true;
+    /* 1: all walls are one colour; 2: the walls that face to the light are lighter, which costs one more fill for each building */
+    int wallShades = 2;
+    /* A footprint smaller than this on the screen is not raised, pixels */
+    float minPixels = 3.0f;
+    /* The plan of the zoom that the bitmaps of the tiles were decoded with, so that the tiles are found */
+    bool pruneDecode = true;
+};
+
+struct BuildingStats {
+    int tiles = 0; /* tiles with buildings that were used */
+    int candidates = 0; /* buildings in view, before the bound */
+    int drawn = 0;
+    int walls = 0;
+    int fills = 0;
+};
+} // namespace MapTile
+#endif // MAPTILE_BUILDINGS_H

@@ -35,6 +35,30 @@ namespace {
         return r;
     }
 
+    /* Where the unit square of `m` (a tile of the flat view) is on the screen of a tilted view. A tile that is wholly beyond
+     * `farY` is nowhere, one with a corner that has no place on the screen (behind the eye) is taken to be everywhere. */
+    Rect tiltedBounds(const Matrix& m, Vec2 anchor, const Tilt& tilt, float farY)
+    {
+        const Vec2 corners[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+        Rect r { FLOAT_MAX, FLOAT_MAX, -FLOAT_MAX, -FLOAT_MAX };
+        float nearestY = -FLOAT_MAX;
+        for (const Vec2& u : corners) {
+            const Vec2 flat = m.apply(u);
+            const Vec2 rel { flat.x - anchor.x, flat.y - anchor.y };
+            nearestY = std::max(nearestY, rel.y);
+            Vec2 s;
+            if (!tilt.project(rel, s))
+                return { -FLOAT_MAX, -FLOAT_MAX, FLOAT_MAX, FLOAT_MAX };
+            r.x0 = std::min(r.x0, s.x + anchor.x);
+            r.y0 = std::min(r.y0, s.y + anchor.y);
+            r.x1 = std::max(r.x1, s.x + anchor.x);
+            r.y1 = std::max(r.y1, s.y + anchor.y);
+        }
+        if (nearestY < farY)
+            return { FLOAT_MAX, FLOAT_MAX, FLOAT_MAX, FLOAT_MAX };
+        return r;
+    }
+
     /* Project one part into `batch`, dropping vertices closer than the
      * tolerance to the previous one. Returns false (and adds nothing) if too
      * little is left to draw. */
@@ -321,9 +345,17 @@ std::vector<MapRenderer::TileRef> MapRenderer::visibleTiles(const Camera& cam, f
     std::vector<TileRef> out;
     const int z = displayLevel(cam.zoom);
     const double n = std::exp2((double)z);
+    const Tilt tilt = cam.tilt();
+    const bool tilted = tilt.tilted();
+    const float farY = -cam.tiltFar * cam.viewH;
     Vec2 corners[4] = { { -pad, -pad }, { cam.viewW + pad, -pad }, { cam.viewW + pad, cam.viewH + pad }, { -pad, cam.viewH + pad } };
     double minX = 1e30, minY = 1e30, maxX = -1e30, maxY = -1e30;
-    for (const Vec2& c : corners) {
+    for (Vec2 c : corners) {
+        if (tilted) {
+            /* the ground that the corner of the screen sees, in the flat view */
+            const Vec2 g = tilt.unprojectLimited({ c.x - cam.anchor.x, c.y - cam.anchor.y }, farY);
+            c = { g.x + cam.anchor.x, g.y + cam.anchor.y };
+        }
         WorldPos w = cam.toWorld(c);
         minX = std::min(minX, w.x);
         minY = std::min(minY, w.y);
@@ -339,7 +371,8 @@ std::vector<MapRenderer::TileRef> MapRenderer::visibleTiles(const Camera& cam, f
         for (int tx = tx0; tx <= tx1 && out.size() < 96; tx++) {
             const double ux = (tx / n - cam.center.x) * S, uy = (ty / n - cam.center.y) * S;
             Matrix m = base * Matrix::translate((float)ux, (float)uy) * Matrix::scale((float)(S / n), (float)(S / n));
-            if (!transformedBounds(m, 0, 0, 1, 1).intersects(view))
+            const bool seen = tilted ? tiltedBounds(m, cam.anchor, tilt, farY).intersects(view) : transformedBounds(m, 0, 0, 1, 1).intersects(view);
+            if (!seen)
                 continue;
             out.push_back({ z, tx, ty, ux, uy, (float)(S / n / TILE_PIXELS), m.apply({ 0.5f, 0.5f }) });
         }

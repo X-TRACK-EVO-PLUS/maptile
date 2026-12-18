@@ -42,6 +42,14 @@ double Camera::metresPerPixel() const
     return metresPerWorldUnit(lat) / worldToPixel();
 }
 
+Tilt Camera::tilt() const
+{
+    Tilt t;
+    t.pitch = std::max(0.0f, std::min(MAX_PITCH, pitch));
+    t.eye = 1.5f * std::max(viewW, viewH);
+    return t;
+}
+
 Vec2 Camera::toScreen(const WorldPos& w) const
 {
     double k = worldToPixel();
@@ -61,7 +69,8 @@ void Camera::panByScreen(float dx, float dy)
 {
     /* the map follows the finger: the centre moves the other way */
     Matrix inv = Matrix::rotate(-bearing).inverse();
-    Vec2 d = inv.apply({ -dx, -dy });
+    const float foreshortening = std::cos(tilt().pitch * (float)DEG_TO_RAD);
+    Vec2 d = inv.apply({ -dx, -dy / foreshortening });
     double k = worldToPixel();
     center.x += d.x / k;
     center.y += d.y / k;

@@ -476,6 +476,58 @@ TEST_CASE("MapRenderer: the tiles of a view as bitmaps are placed, from the leve
     CHECK(renderer.visibleTiles(cam, 1000).size() <= 96);
 }
 
+TEST_CASE("MapRenderer: a tilted view takes in the ground that it sees, up to the far limit")
+{
+    const Style style = loadedStyle();
+    CountingSource source(handTile());
+    MapRenderer renderer(source, style);
+    Camera flat = handCamera(14);
+    Camera tilted = flat;
+    tilted.pitch = 55;
+    const auto flatTiles = renderer.visibleTiles(flat, 0);
+    const auto tiles = renderer.visibleTiles(tilted, 0);
+    REQUIRE_FALSE(tiles.empty());
+    CHECK(tiles.size() > flatTiles.size());
+    CHECK(tiles.size() <= 96);
+    const float farY = -tilted.tiltFar * tilted.viewH;
+    for (const auto& t : tiles) {
+        /* the lower edge of a tile is not beyond the far limit (the view is not turned) */
+        CHECK((float)t.uy + 256.0f * t.scale >= farY);
+    }
+    /* what the far limit takes away is a function of it */
+    tilted.tiltFar = 0.1f;
+    const auto nearTiles = renderer.visibleTiles(tilted, 0);
+    CHECK(nearTiles.size() < tiles.size());
+    /* a view that is turned is as full: the far limit is in the turned view */
+    tilted.tiltFar = 1.2f;
+    tilted.bearing = 40;
+    CHECK_FALSE(renderer.visibleTiles(tilted, 0).empty());
+    /* a pitch that is out of bounds is the nearest one in bounds */
+    tilted.bearing = 0;
+    tilted.pitch = 200;
+    CHECK(tilted.tilt().pitch == doctest::Approx(MAX_PITCH));
+    tilted.pitch = -5;
+    CHECK_FALSE(tilted.tilt().tilted());
+}
+
+TEST_CASE("Camera: a drag in a tilted view moves the map by the ground that the finger covers at the centre")
+{
+    Camera a = handCamera(14), b = a;
+    b.pitch = 60; /* cos 60 = 0.5: a pixel up the screen is two of the ground */
+    a.panByScreen(0, 10);
+    b.panByScreen(0, 10);
+    const Camera c = handCamera(14);
+    const double k = c.worldToPixel();
+    CHECK((c.center.y - a.center.y) * k == doctest::Approx(10.0).epsilon(1e-4));
+    CHECK((c.center.y - b.center.y) * k == doctest::Approx(20.0).epsilon(1e-4));
+    /* across the screen it is the same */
+    a = b = handCamera(14);
+    b.pitch = 60;
+    a.panByScreen(10, 0);
+    b.panByScreen(10, 0);
+    CHECK(a.center.x == doctest::Approx(b.center.x));
+}
+
 namespace {
 uint32_t g_fakeClock = 0;
 

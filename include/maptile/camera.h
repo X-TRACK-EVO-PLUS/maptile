@@ -5,6 +5,7 @@
 #ifndef MAPTILE_CAMERA_H
 #define MAPTILE_CAMERA_H
 #include "maptile/geom.h"
+#include "maptile/tilt.h"
 
 namespace MapTile {
 
@@ -41,6 +42,10 @@ struct Camera {
     float viewW = 240.0f;
     float viewH = 320.0f;
     Vec2 anchor { 120.0f, 160.0f }; /* screen position of `center` */
+    /* Tilt of the view from looking straight down, in degrees (0 to MAX_PITCH), and how far up the map is shown, in heights of
+     * the view: the tiles beyond are not drawn, and a caller covers the end of the map with a fog */
+    float pitch = 0.0f;
+    float tiltFar = 1.2f;
 
     void setCenterLonLat(double lon, double lat) { center = lonLatToWorld(lon, lat); }
 
@@ -50,6 +55,10 @@ struct Camera {
     /* Metres per screen pixel at the centre latitude */
     double metresPerPixel() const;
 
+    /* The tilt of this camera; the eye is 1.5 times as far as the longer side of the view */
+    Tilt tilt() const;
+
+    /* toScreen() and toWorld() are those of the flat view, before the tilt */
     Vec2 toScreen(const WorldPos& w) const;
     WorldPos toWorld(Vec2 screen) const;
 
@@ -57,7 +66,7 @@ struct Camera {
 
     void screenToLonLat(Vec2 s, double& lon, double& lat) const { worldToLonLat(toWorld(s), lon, lat); }
 
-    /* Move the centre by a screen-space drag (dx, dy) in pixels */
+    /* Move the centre by a screen-space drag (dx, dy) in pixels; in a tilted view it is the drag at the centre of the screen */
     void panByScreen(float dx, float dy);
 };
 

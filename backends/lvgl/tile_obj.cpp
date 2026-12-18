@@ -64,6 +64,8 @@ lv_obj_t* tileObjCreate(lv_obj_t* parent)
 
 void tileObjSetBitmap(lv_obj_t* obj, const lv_draw_buf_t* bitmap)
 {
+    if (bitmap && reinterpret_cast<TileObj*>(obj)->bitmap == bitmap)
+        return; /* the size and the place are those of the last time, and a map sets a thousand quads for each such call */
     reinterpret_cast<TileObj*>(obj)->bitmap = bitmap;
     if (!bitmap) {
         lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);

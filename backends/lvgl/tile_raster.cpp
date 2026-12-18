@@ -32,6 +32,7 @@ TileRaster::TileRaster(MapRenderer& renderer, const Style& style, const Options&
 
 TileRaster::~TileRaster()
 {
+    releaseObjects();
     for (Entry& e : _entries)
         if (e.buf)
             lv_draw_buf_destroy(e.buf);
@@ -150,11 +151,16 @@ bool TileRaster::renderTile(const MapRenderer::TileRef& t, LvglCanvas::FontResol
     e->y = t.y;
     e->stamp = ++_stats.rendered;
     e->used = _frame;
+    _placeDirty = true;
     return true;
 }
 
 void TileRaster::blit(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, const MapRenderer::TileRef& t, const Entry& e)
 {
+    if (_sink) {
+        _sink->push_back({ t, &e });
+        return;
+    }
     /* where the corner of the bitmap (bleed included) goes: from the camera's centre, turned by the bearing */
     const Matrix rot = Matrix::rotate(-cam.bearing);
     const float s = t.scale;
@@ -173,17 +179,8 @@ void TileRaster::blit(lv_layer_t* layer, const lv_area_t& coords, const Camera& 
     lv_draw_image(layer, &d, &a);
 }
 
-void TileRaster::draw(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, LvglCanvas::FontResolver fonts, bool labels)
+void TileRaster::plan(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam)
 {
-    _frame++;
-    _labelCache.tick();
-    const Color bg = _style.background();
-    lv_draw_rect_dsc_t rect;
-    lv_draw_rect_dsc_init(&rect);
-    rect.bg_color = lv_color_make(bg.r, bg.g, bg.b);
-    rect.bg_opa = LV_OPA_COVER;
-    lv_draw_rect(layer, &rect, &coords);
-
     const std::vector<MapRenderer::TileRef> tiles = _renderer.visibleTiles(cam);
     _stats.hits = _stats.misses = _stats.standIns = 0;
     std::vector<std::pair<const MapRenderer::TileRef*, Entry*>> present;
@@ -216,6 +213,24 @@ void TileRaster::draw(lv_layer_t* layer, const lv_area_t& coords, const Camera& 
     _missing = _stats.misses;
     if (_missing)
         _settled = false;
+}
+
+void TileRaster::draw(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, LvglCanvas::FontResolver fonts, bool labels)
+{
+    const bool tilted = cam.tilt().tilted();
+    /* in a tilted view the frame is the one of placeTilted(), which is what keeps the bitmaps that it shows from being reused */
+    if (!tilted)
+        _frame++;
+    _labelCache.tick();
+    const Color bg = _style.background();
+    lv_draw_rect_dsc_t rect;
+    lv_draw_rect_dsc_init(&rect);
+    rect.bg_color = lv_color_make(bg.r, bg.g, bg.b);
+    rect.bg_opa = LV_OPA_COVER;
+    lv_draw_rect(layer, &rect, &coords);
+    if (tilted)
+        return;
+    plan(layer, coords, cam);
     if (labels) {
         _stats.labelsDrawn = 0;
         const bool still = !moving() && _missing == 0;
@@ -232,6 +247,68 @@ void TileRaster::draw(lv_layer_t* layer, const lv_area_t& coords, const Camera& 
             }
         }
     }
+}
+
+bool TileRaster::placeTilted(lv_obj_t* parent, const lv_area_t& coords, const Camera& cam)
+{
+    const Tilt tilt = cam.tilt();
+    if (!tilt.tilted()) {
+        if (_poolShown == 0)
+            return false;
+        for (lv_obj_t* obj : _pool)
+            tileObjSetBitmap(obj, nullptr);
+        _poolShown = 0;
+        _placeDirty = true; /* draw() puts the bitmaps on the layer from now on, and this is a frame it has not seen */
+        lv_obj_invalidate(parent);
+        return true;
+    }
+    if (!_placeDirty)
+        return false;
+    _placeDirty = false;
+    _frame++;
+    std::vector<Placement> placements;
+    _sink = &placements;
+    plan(nullptr, coords, cam);
+    _sink = nullptr;
+
+    /* a quad of an object is set with the invalidation of the display off for all of them, and the map is invalidated once */
+    lv_display_t* disp = lv_obj_get_display(parent);
+    lv_display_enable_invalidation(disp, false);
+    const Matrix rot = Matrix::rotate(-cam.bearing);
+    size_t shown = 0;
+    for (const Placement& p : placements) {
+        const lv_draw_buf_t* buf = p.entry->buf;
+        const float side = (float)buf->header.w * p.ref.scale;
+        const Vec2 origin = { (float)p.ref.ux - p.ref.scale * (float)_opt.bleed, (float)p.ref.uy - p.ref.scale * (float)_opt.bleed };
+        const Vec2 flat[4] = { origin, { origin.x + side, origin.y }, { origin.x + side, origin.y + side }, { origin.x, origin.y + side } };
+        Vec2 quad[4];
+        bool ok = true;
+        for (int i = 0; i < 4 && ok; i++) {
+            ok = tilt.project(rot.apply(flat[i]), quad[i]);
+            quad[i] = { (float)coords.x1 + cam.anchor.x + quad[i].x, (float)coords.y1 + cam.anchor.y + quad[i].y };
+        }
+        if (!ok)
+            continue;
+        while (_pool.size() <= shown)
+            _pool.push_back(tileObjCreate(parent));
+        tileObjSetBitmap(_pool[shown], buf);
+        if (tileObjSetQuad(_pool[shown], quad))
+            shown++;
+    }
+    for (size_t i = shown; i < _pool.size(); i++)
+        tileObjSetBitmap(_pool[i], nullptr);
+    _poolShown = shown;
+    lv_display_enable_invalidation(disp, true);
+    lv_obj_invalidate(parent);
+    return true;
+}
+
+void TileRaster::releaseObjects()
+{
+    for (lv_obj_t* obj : _pool)
+        lv_obj_delete(obj);
+    _pool.clear();
+    _poolShown = 0;
 }
 
 /* For each tile of the camera's level that has no bitmap: the bitmap of the tile of a coarser level that contains it (up to

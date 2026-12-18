@@ -7,6 +7,7 @@
 #include "lvgl_api_map.h"
 #include "lvgl_canvas.h"
 #include "maptile/renderer.h"
+#include "tile_obj.h"
 #include <vector>
 
 namespace MapTile {
@@ -54,6 +55,7 @@ public:
     /* The camera moved, zoomed or turned */
     void touch()
     {
+        _placeDirty = true;
         _lastMove = lv_tick_get();
         _labelsTried.clear();
         _settled = false;
@@ -68,9 +70,21 @@ public:
 
     bool complete() const { return _missing == 0; }
 
+    /*
+     * A camera with a pitch: the bitmaps are shown by objects of `parent` (a tile object each, see tile_obj.h), since an image
+     * on a layer takes an affine transform only. Call it from the timer, not from a draw: it moves objects. It does nothing if
+     * nothing changed since the last call; with a camera that is not tilted it hides the objects, and draw() draws the bitmaps.
+     * Put `parent` under what is to be over the map, and over what is under it: draw() puts the background below it, and no
+     * labels while the camera is tilted. Returns whether the objects moved.
+     */
+    bool placeTilted(lv_obj_t* parent, const lv_area_t& coords, const Camera& camera);
+    /* Delete the objects of placeTilted(), if the parent is still there to have them */
+    void releaseObjects();
+
     /* Forget every bitmap (the memory is kept for the next ones) */
     void clear()
     {
+        _placeDirty = true;
         _frozen.clear();
         _frozenIcons.clear();
         _frozenValid = false;
@@ -116,6 +130,14 @@ private:
     float frozenDistance(const Camera& cam) const;
     void drawStandIns(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, const std::vector<MapRenderer::TileRef>& absent);
     void drawFrozenLabels(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam);
+
+    struct Placement {
+        MapRenderer::TileRef ref;
+        const Entry* entry;
+    };
+
+    /* What of the view is to be put on the screen, as blit()s, or as `_sink` collects them */
+    void plan(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam);
     void blit(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, const MapRenderer::TileRef& t, const Entry& e);
 
     MapRenderer& _renderer;
@@ -125,6 +147,10 @@ private:
     uint32_t _frame = 0;
     uint32_t _lastMove = 0;
     uint32_t _missing = 0;
+    std::vector<Placement>* _sink = nullptr; /* when set, blit() collects instead of drawing */
+    std::vector<lv_obj_t*> _pool; /* the tile objects of placeTilted(), the first `_poolShown` of them in use */
+    size_t _poolShown = 0;
+    bool _placeDirty = true; /* the camera moved or a bitmap was made since the last placeTilted() */
     bool _settled = false; /* pump() found nothing to do since the camera last moved */
     std::vector<TileId> _labelsTried;
 

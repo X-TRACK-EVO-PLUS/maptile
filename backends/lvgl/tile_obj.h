@@ -4,7 +4,7 @@
  */
 #ifndef MAPTILE_TILE_OBJ_H
 #define MAPTILE_TILE_OBJ_H
-#include "lvgl/lvgl.h"
+#include "lvgl_api_map.h"
 #include "maptile/geom.h"
 
 namespace MapTile {

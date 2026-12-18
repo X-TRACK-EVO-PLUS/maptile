@@ -4,7 +4,7 @@
  */
 #ifndef MAPTILE_TILE_RASTER_H
 #define MAPTILE_TILE_RASTER_H
-#include "lvgl/lvgl.h"
+#include "lvgl_api_map.h"
 #include "lvgl_canvas.h"
 #include "maptile/renderer.h"
 #include <vector>

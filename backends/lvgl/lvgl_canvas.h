@@ -5,7 +5,7 @@
 #ifndef MAPTILE_LVGL_CANVAS_H
 #define MAPTILE_LVGL_CANVAS_H
 #include "icon_set.h"
-#include "lvgl/lvgl.h"
+#include "lvgl_api_map.h"
 #include "maptile/canvas.h"
 #include <functional>
 #include <string>

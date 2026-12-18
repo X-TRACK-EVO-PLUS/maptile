@@ -528,6 +528,89 @@ TEST_CASE("Camera: a drag in a tilted view moves the map by the ground that the 
     CHECK(a.center.x == doctest::Approx(b.center.x));
 }
 
+TEST_CASE("Camera: a point of the map goes to the screen of a tilted view and back")
+{
+    Camera cam = handCamera(14);
+    cam.pitch = 50;
+    cam.bearing = 30;
+    for (Vec2 s : { Vec2 { 120, 160 }, Vec2 { 30, 40 }, Vec2 { 200, 300 }, Vec2 { 180, 90 } }) {
+        WorldPos w;
+        REQUIRE(cam.unprojectFromScreen(s, w));
+        Vec2 back;
+        REQUIRE(cam.projectToScreen(w, back));
+        CHECK(back.x == doctest::Approx(s.x).epsilon(1e-3).scale(1));
+        CHECK(back.y == doctest::Approx(s.y).epsilon(1e-3).scale(1));
+    }
+    /* above the horizon there is no ground */
+    cam.pitch = MAX_PITCH;
+    WorldPos w;
+    CHECK_FALSE(cam.unprojectFromScreen({ 120, cam.anchor.y + cam.tilt().horizonY() - 5 }, w));
+}
+
+TEST_CASE("Camera: a drag in a tilted view keeps the ground under the finger")
+{
+    for (float bearing : { 0.0f, 35.0f }) {
+        Camera cam = handCamera(14);
+        cam.pitch = 55;
+        cam.bearing = bearing;
+        const Vec2 at { 40, -90 }; /* from the anchor: the far half of the view, right of the middle */
+        WorldPos under;
+        REQUIRE(cam.unprojectFromScreen({ cam.anchor.x + at.x, cam.anchor.y + at.y }, under));
+        cam.panByScreenAt(at, 12, -17);
+        Vec2 s;
+        REQUIRE(cam.projectToScreen(under, s));
+        CHECK(s.x == doctest::Approx(cam.anchor.x + at.x + 12).epsilon(1e-3).scale(1));
+        CHECK(s.y == doctest::Approx(cam.anchor.y + at.y - 17).epsilon(1e-3).scale(1));
+    }
+    /* at the centre it is the drag of panByScreen(); with no tilt it is the same everywhere */
+    Camera a = handCamera(14), b = a;
+    a.pitch = b.pitch = 0;
+    a.panByScreenAt({ 70, -50 }, 9, 4);
+    b.panByScreen(9, 4);
+    CHECK(a.center.x == doctest::Approx(b.center.x));
+    CHECK(a.center.y == doctest::Approx(b.center.y));
+    /* a finger above the horizon covers no ground: the drag is the one at the centre */
+    Camera c = handCamera(14), d = c;
+    c.pitch = d.pitch = 60;
+    c.panByScreenAt({ 0, c.tilt().horizonY() - 10 }, 5, 5);
+    d.panByScreen(5, 5);
+    CHECK(c.center.x == doctest::Approx(d.center.x));
+    CHECK(c.center.y == doctest::Approx(d.center.y));
+}
+
+TEST_CASE("Camera: the ground view of a tilted view holds the ground that the labels are laid on")
+{
+    const Camera flat = handCamera(14);
+    const Camera same = flat.groundView();
+    CHECK(same.viewW == flat.viewW);
+    CHECK(same.viewH == flat.viewH);
+    CHECK(same.pitch == 0);
+    Camera cam = flat;
+    cam.pitch = 55;
+    cam.bearing = 20;
+    const Camera g = cam.groundView();
+    CHECK(g.pitch == 0);
+    CHECK(g.bearing == cam.bearing);
+    CHECK(g.zoom == cam.zoom);
+    CHECK(g.center.x == cam.center.x);
+    CHECK(g.viewH > flat.viewH * 0.8f);
+    CHECK(g.viewW > flat.viewW);
+    /* every point of the tilted view that is not beyond the label limit is on the ground view */
+    const float limit = -TILT_LABEL_FAR * cam.viewH;
+    for (Vec2 s : { Vec2 { 5, 315 }, Vec2 { 235, 315 }, Vec2 { 5, 120 }, Vec2 { 235, 120 }, Vec2 { 120, 5 } }) {
+        const Tilt t = cam.tilt();
+        Vec2 ground;
+        REQUIRE(t.unproject({ s.x - cam.anchor.x, s.y - cam.anchor.y }, ground));
+        if (ground.y < limit)
+            continue; /* beyond the labels: the layout is not asked for it */
+        /* (the view is turned: ground is in the turned frame, which is the frame of the ground view's screen) */
+        CHECK(ground.x + g.anchor.x >= -0.5f);
+        CHECK(ground.x + g.anchor.x <= g.viewW + 0.5f);
+        CHECK(ground.y + g.anchor.y >= -0.5f);
+        CHECK(ground.y + g.anchor.y <= g.viewH + 0.5f);
+    }
+}
+
 namespace {
 uint32_t g_fakeClock = 0;
 

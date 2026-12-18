@@ -43,6 +43,8 @@ Vec2 Tilt::unprojectLimited(Vec2 s, float farY) const
     return { s.x * depth / eye, farY };
 }
 
+float Tilt::depthAt(float y) const { return eye - y * std::sin(pitch * (float)DEG_TO_RAD); }
+
 float Tilt::horizonY() const
 {
     const float rad = pitch * (float)DEG_TO_RAD;

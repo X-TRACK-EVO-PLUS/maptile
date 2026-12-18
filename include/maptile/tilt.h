@@ -31,6 +31,8 @@ struct Tilt {
     /* Like unproject(), but for a point that is above the horizon or further than `farY` up (negative, from the centre): the point
      * of the line y = farY that is seen in the same column of the screen */
     Vec2 unprojectLimited(Vec2 s, float farY) const;
+    /* Distance from the eye of the point of the flat view that is y pixels below the centre (negative above) */
+    float depthAt(float y) const;
     /* Pixels from the centre of the horizon on the screen, negative above it; -infinity for a view that is not tilted */
     float horizonY() const;
 };

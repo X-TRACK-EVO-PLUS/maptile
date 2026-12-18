@@ -65,6 +65,59 @@ WorldPos Camera::toWorld(Vec2 s) const
     return { center.x + d.x / k, center.y + d.y / k };
 }
 
+bool Camera::projectToScreen(const WorldPos& w, Vec2& out) const
+{
+    const Vec2 flat = toScreen(w);
+    Vec2 s;
+    if (!tilt().project({ flat.x - anchor.x, flat.y - anchor.y }, s))
+        return false;
+    out = { s.x + anchor.x, s.y + anchor.y };
+    return true;
+}
+
+bool Camera::unprojectFromScreen(Vec2 screen, WorldPos& out) const
+{
+    Vec2 g;
+    if (!tilt().unproject({ screen.x - anchor.x, screen.y - anchor.y }, g))
+        return false;
+    out = toWorld({ g.x + anchor.x, g.y + anchor.y });
+    return true;
+}
+
+Camera Camera::groundView() const
+{
+    const Tilt t = tilt();
+    if (!t.tilted())
+        return *this;
+    const float farY = -std::min(tiltFar, TILT_LABEL_FAR) * viewH;
+    Vec2 bottom;
+    if (!t.unproject({ 0, viewH - anchor.y }, bottom))
+        bottom = { 0, viewH - anchor.y };
+    /* the ground is wider the further it is, by the depth: the screen that holds the far edge holds the rest */
+    const float widen = t.depthAt(farY) / t.eye;
+    Camera g = *this;
+    g.pitch = 0;
+    g.anchor = { anchor.x * widen, -farY };
+    g.viewW = g.anchor.x + (viewW - anchor.x) * widen;
+    g.viewH = bottom.y - farY;
+    return g;
+}
+
+void Camera::panByScreenAt(Vec2 at, float dx, float dy)
+{
+    const Tilt t = tilt();
+    Vec2 from, to;
+    if (!t.tilted() || !t.unproject(at, from) || !t.unproject({ at.x + dx, at.y + dy }, to)) {
+        panByScreen(dx, dy);
+        return;
+    }
+    Matrix inv = Matrix::rotate(-bearing).inverse();
+    Vec2 d = inv.apply({ from.x - to.x, from.y - to.y });
+    double k = worldToPixel();
+    center.x += d.x / k;
+    center.y += d.y / k;
+}
+
 void Camera::panByScreen(float dx, float dy)
 {
     /* the map follows the finger: the centre moves the other way */

@@ -30,6 +30,9 @@ void worldToLonLat(const WorldPos& w, double& lon, double& lat);
 /* Ground distance of one world unit at `lat`, in metres. */
 double metresPerWorldUnit(double lat);
 
+/// How far up a tilted view lays out its labels, in heights of the view (the ground beyond is in the fog)
+constexpr float TILT_LABEL_FAR = 0.8f;
+
 /*
  * The view onto the map: a continuous zoom (tile size 256 px at zoom 0 covers
  * the world), a bearing and the screen position that shows the centre.
@@ -62,12 +65,26 @@ struct Camera {
     Vec2 toScreen(const WorldPos& w) const;
     WorldPos toWorld(Vec2 screen) const;
 
+    /* The same, in a tilted view: where the point is on the screen, and the point that is at a place of the screen. False for a point
+     * that has no place (behind the eye), and for a place at or above the horizon. */
+    bool projectToScreen(const WorldPos& w, Vec2& out) const;
+    bool unprojectFromScreen(Vec2 screen, WorldPos& out) const;
+
+    /*
+     * A flat camera for the ground that a tilted view lays its labels on: the same centre, bearing and zoom, a screen that is the
+     * ground as far as TILT_LABEL_FAR and as wide as the view is there. A view that is not tilted is its own.
+     */
+    Camera groundView() const;
+
     Vec2 lonLatToScreen(double lon, double lat) const { return toScreen(lonLatToWorld(lon, lat)); }
 
     void screenToLonLat(Vec2 s, double& lon, double& lat) const { worldToLonLat(toWorld(s), lon, lat); }
 
     /* Move the centre by a screen-space drag (dx, dy) in pixels; in a tilted view it is the drag at the centre of the screen */
     void panByScreen(float dx, float dy);
+    /* The same for a finger at `at` of the screen (from the anchor) that moved by (dx, dy): the ground under it moves with it, which
+     * in a tilted view is not the same near the horizon as at the centre. Falls back to panByScreen() where the finger is on none. */
+    void panByScreenAt(Vec2 at, float dx, float dy);
 };
 
 } // namespace MapTile

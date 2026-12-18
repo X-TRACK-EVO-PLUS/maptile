@@ -78,6 +78,9 @@ public:
      * labels while the camera is tilted. Returns whether the objects moved.
      */
     bool placeTilted(lv_obj_t* parent, const lv_area_t& coords, const Camera& camera);
+
+    size_t tiltedShown() const { return _poolShown; }
+
     /* Delete the objects of placeTilted(), if the parent is still there to have them */
     void releaseObjects();
 

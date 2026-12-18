@@ -137,6 +137,8 @@ void LvglCanvas::drawIcon(Vec2 c, const char* name, float size, const Color& col
     const IconDraw draw { c, icon, size, color };
     if (_iconRecorder)
         _iconRecorder->push_back(draw);
+    if (_recordOnly)
+        return;
     drawIconImage(_layer, _origin, draw);
 }
 
@@ -197,6 +199,11 @@ void LvglCanvas::drawText(Vec2 c, const char* utf8, const TextStyle& style)
         const uint64_t k = LabelCache::key(utf8, font, lvColor(style.color), style.color.a, lvColor(style.halo), style.halo.a);
         if (_recorder)
             _recorder->push_back({ c, k, size });
+        if (_recordOnly) {
+            if (!_labelCache->find(k))
+                _labelCache->want(k, utf8, font, lvColor(style.color), style.color.a, lvColor(style.halo), style.halo.a, size);
+            return;
+        }
         const bool drawn = _labelCache->draw(_layer, k, c.x + _origin.x, c.y + _origin.y, size);
         if (drawn)
             return;
@@ -204,6 +211,8 @@ void LvglCanvas::drawText(Vec2 c, const char* utf8, const TextStyle& style)
         if (_cacheOnly)
             return;
     }
+    if (_recordOnly)
+        return;
     if (style.halo.a) {
         static const float off[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
         for (const auto& o : off)

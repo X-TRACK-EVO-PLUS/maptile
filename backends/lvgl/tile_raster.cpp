@@ -152,6 +152,7 @@ bool TileRaster::renderTile(const MapRenderer::TileRef& t, LvglCanvas::FontResol
     e->stamp = ++_stats.rendered;
     e->used = _frame;
     _placeDirty = true;
+    _labelsDirty = true;
     return true;
 }
 
@@ -258,6 +259,8 @@ bool TileRaster::placeTilted(lv_obj_t* parent, const lv_area_t& coords, const Ca
         for (lv_obj_t* obj : _pool)
             tileObjSetBitmap(obj, nullptr);
         _poolShown = 0;
+        _labelsTilted = false;
+        _frozenValid = false;
         _placeDirty = true; /* draw() puts the bitmaps on the layer from now on, and this is a frame it has not seen */
         lv_obj_invalidate(parent);
         return true;
@@ -301,6 +304,61 @@ bool TileRaster::placeTilted(lv_obj_t* parent, const lv_area_t& coords, const Ca
     lv_display_enable_invalidation(disp, true);
     lv_obj_invalidate(parent);
     return true;
+}
+
+bool TileRaster::updateTiltedLabels(const Camera& cam, LvglCanvas::FontResolver fonts)
+{
+    if (!_labelsTilted) {
+        _labelsTilted = true;
+        _frozenValid = false;
+        _labelsDirty = true;
+    }
+    const bool still = !moving() && _missing == 0;
+    /* the same as draw() does for a flat view: a full layout at rest, and while the camera moves the last one, until it is far */
+    const bool relayout = still ? _labelsDirty : (!_frozenValid || frozenDistance(cam) > FROZEN_REFRESH_PX);
+    if (!relayout)
+        return false;
+    _labelsDirty = false;
+    layoutLabels(nullptr, lv_area_t {}, cam.groundView(), fonts, true);
+    return true;
+}
+
+void TileRaster::drawTiltedLabels(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam)
+{
+    const Tilt tilt = cam.tilt();
+    const float limitY = -TILT_LABEL_FAR * cam.viewH;
+    const double k = cam.worldToPixel();
+    const Matrix rot = Matrix::rotate(-cam.bearing);
+    std::vector<Rect> taken;
+    taken.reserve(_frozen.size() + _frozenIcons.size());
+    /* where a thing of the ground goes on the screen, if it is in view and nothing placed before it is in the way */
+    auto place = [&](double wx, double wy, float w, float h, Vec2& out) {
+        const Vec2 rel = rot.apply({ (float)((wx - cam.center.x) * k), (float)((wy - cam.center.y) * k) });
+        Vec2 s;
+        if (rel.y < limitY || !tilt.project(rel, s))
+            return false;
+        const float x = cam.anchor.x + s.x, y = cam.anchor.y + s.y;
+        const Rect box { x - w / 2, y - h / 2, x + w / 2, y + h / 2 };
+        if (box.x1 < 0 || box.x0 > cam.viewW || box.y1 < 0 || box.y0 > cam.viewH)
+            return false;
+        for (const Rect& t : taken)
+            if (t.intersects(box))
+                return false;
+        taken.push_back(box);
+        out = { x, y };
+        return true;
+    };
+    Vec2 at;
+    uint32_t n = 0;
+    for (const FrozenIcon& f : _frozenIcons) {
+        if (place(f.wx, f.wy, f.size, f.size, at))
+            LvglCanvas::drawIconImage(layer, { (float)coords.x1, (float)coords.y1 }, { at, f.icon, f.size, f.color });
+    }
+    for (const FrozenLabel& f : _frozen) {
+        if (place(f.wx, f.wy, (float)f.size.x, (float)f.size.y, at) && _labelCache.draw(layer, f.key, (float)coords.x1 + at.x, (float)coords.y1 + at.y, f.size))
+            n++;
+    }
+    _stats.labelsDrawn = n;
 }
 
 void TileRaster::releaseObjects()
@@ -356,7 +414,8 @@ void TileRaster::layoutLabels(lv_layer_t* layer, const lv_area_t& coords, const 
     std::vector<LvglCanvas::LabelDraw> placed;
     std::vector<LvglCanvas::IconDraw> icons;
     {
-        LvglCanvas canvas(layer, { (float)coords.x1, (float)coords.y1 }, fonts);
+        LvglCanvas canvas(layer, layer ? Vec2 { (float)coords.x1, (float)coords.y1 } : Vec2 {}, fonts);
+        canvas.setRecordOnly(layer == nullptr);
         canvas.setLabelCache(&_labelCache);
         canvas.setLabelRecorder(&placed);
         canvas.setIcons(_icons);
@@ -419,6 +478,7 @@ int TileRaster::pump(const Camera& cam, LvglCanvas::FontResolver fonts)
         const uint32_t t0 = lv_tick_get();
         _stats.lastPumpLabels = (uint32_t)_labelCache.build(_opt.budgetMs);
         _stats.lastPumpMs = lv_tick_elaps(t0);
+        _labelsDirty |= _stats.lastPumpLabels > 0;
         return 0;
     }
     if (_settled)
@@ -435,7 +495,7 @@ int TileRaster::pump(const Camera& cam, LvglCanvas::FontResolver fonts)
     });
     std::vector<TileId> labelTiles;
     if (missing.empty()) {
-        for (const TileId& id : _renderer.uncachedTiles(cam, _opt.pruneDecode)) {
+        for (const TileId& id : _renderer.uncachedTiles(cam.groundView(), _opt.pruneDecode)) {
             bool tried = false;
             for (const TileId& o : _labelsTried)
                 tried |= o.z == id.z && o.x == id.x && o.y == id.y;
@@ -469,6 +529,7 @@ int TileRaster::pump(const Camera& cam, LvglCanvas::FontResolver fonts)
     }
     _stats.lastPumpTiles = (uint32_t)n;
     _stats.lastPumpMs = lv_tick_elaps(start);
+    _labelsDirty |= _stats.lastPumpDecoded > 0;
     return n;
 }
 

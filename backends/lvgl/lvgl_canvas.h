@@ -132,6 +132,10 @@ public:
     /* Labels that are not in the label cache yet are asked for and left out, instead of being drawn the long way */
     void setCacheOnly(bool on) { _cacheOnly = on; }
 
+    /* A layout that is to be drawn elsewhere: the labels and icons are noted by the recorders, asked for if they are not in the
+     * cache, and nothing is drawn, so the canvas needs no layer (null) and may be used outside a draw event */
+    void setRecordOnly(bool on) { _recordOnly = on; }
+
     ~LvglCanvas() override;
 
     static constexpr uint32_t DEFAULT_SPLIT_SUBPATHS = 512;
@@ -158,6 +162,7 @@ private:
     std::vector<IconDraw>* _iconRecorder = nullptr;
     std::vector<LabelDraw>* _recorder = nullptr;
     bool _cacheOnly = false;
+    bool _recordOnly = false;
     uint32_t _splitSubpaths = DEFAULT_SPLIT_SUBPATHS;
     uint32_t _splitBytes = DEFAULT_SPLIT_BYTES;
     uint32_t _pathsAdded = 0;

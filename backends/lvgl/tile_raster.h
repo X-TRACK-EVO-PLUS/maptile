@@ -56,6 +56,7 @@ public:
     void touch()
     {
         _placeDirty = true;
+        _labelsDirty = true;
         _lastMove = lv_tick_get();
         _labelsTried.clear();
         _settled = false;
@@ -79,6 +80,16 @@ public:
      */
     bool placeTilted(lv_obj_t* parent, const lv_area_t& coords, const Camera& camera);
 
+    /*
+     * The labels of a tilted view are laid out on the flat ground (Camera::groundView()), where nothing is drawn and the layout is
+     * only noted, and each is put at the place that its anchor has on the tilted screen, upright and as big as it is: the labels
+     * that would cover one another there are left out. updateTiltedLabels() is for the timer, since the layout is the slow
+     * part; it returns whether there is a new layout to draw. drawTiltedLabels() is for the draw event of an object that is over
+     * the tile objects and under what is to be over the labels.
+     */
+    bool updateTiltedLabels(const Camera& camera, LvglCanvas::FontResolver fonts);
+    void drawTiltedLabels(lv_layer_t* layer, const lv_area_t& coords, const Camera& camera);
+
     size_t tiltedShown() const { return _poolShown; }
 
     /* Delete the objects of placeTilted(), if the parent is still there to have them */
@@ -88,6 +99,7 @@ public:
     void clear()
     {
         _placeDirty = true;
+        _labelsDirty = true;
         _frozen.clear();
         _frozenIcons.clear();
         _frozenValid = false;
@@ -153,6 +165,8 @@ private:
     std::vector<Placement>* _sink = nullptr; /* when set, blit() collects instead of drawing */
     std::vector<lv_obj_t*> _pool; /* the tile objects of placeTilted(), the first `_poolShown` of them in use */
     size_t _poolShown = 0;
+    bool _labelsDirty = true; /* a tile, a label bitmap or the camera changed since the last layout of a tilted view */
+    bool _labelsTilted = false; /* the layout in `_frozen` is the one of a tilted view */
     bool _placeDirty = true; /* the camera moved or a bitmap was made since the last placeTilted() */
     bool _settled = false; /* pump() found nothing to do since the camera last moved */
     std::vector<TileId> _labelsTried;

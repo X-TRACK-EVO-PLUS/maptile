@@ -163,6 +163,12 @@ TEST_CASE("Buildings: the walls that face the eye are drawn, the roof over them"
     /* the roof is over the foot of the wall: higher on the screen */
     CHECK(Fills::lowest(roof) < Fills::lowest(wall));
     CHECK(Fills::highest(roof) < Fills::highest(wall));
+    /* the roof is where the projection of the library puts the corner of the footprint, raised by the height: 30 metres in pixels */
+    const Camera cam = tiltedCamera();
+    Vec2 expected;
+    REQUIRE(cam.tilt().project({ (1948 - 2048) * 0.125f, (2248 - 2048) * 0.125f }, 30.0f / (float)cam.metresPerPixel(), expected));
+    CHECK(roof.batch.pts[0].x == doctest::Approx(cam.anchor.x + expected.x).epsilon(1e-3).scale(1));
+    CHECK(roof.batch.pts[0].y == doctest::Approx(cam.anchor.y + expected.y).epsilon(1e-3).scale(1));
     /* the roof is lighter than the wall, and the walls are not see-through */
     CHECK(roof.color.r > wall.color.r);
     CHECK(wall.color.a == 255);
@@ -329,8 +335,8 @@ TEST_CASE("Buildings: buildings at about one distance share a fill")
 TEST_CASE("Buildings: a turned view still has the buildings that are in it, and not those that are out of it")
 {
     const tb::Layer inView = buildings({ tb::polygon(square(2548, 2248, 200), { { 0, 0 } }) });
-    /* a tile unit is an eighth of a pixel: 3000 units from the centre is 375 pixels, out of a view of 240 x 320 */
-    const tb::Layer outOfView = buildings({ tb::polygon(square(3900, 3900, 150), { { 0, 0 } }) });
+    /* a tile unit is an eighth of a pixel: 1850 units to the east of the centre is 231 pixels, out of a view of 240 x 320 */
+    const tb::Layer outOfView = buildings({ tb::polygon(square(3898, 2000, 150), { { 0, 0 } }) });
     for (float bearing : { 0.0f, 35.0f, 90.0f, 180.0f, 270.0f }) {
         Camera cam = tiltedCamera();
         cam.bearing = bearing;
@@ -338,7 +344,20 @@ TEST_CASE("Buildings: a turned view still has the buildings that are in it, and 
         draw(inView, cam, plain(), &stats);
         INFO("bearing " << bearing);
         CHECK(stats.drawn == 1);
+    }
+    /* east or west of the centre, in the view or out of it by the way it is turned: out when it is turned so that it is at the side */
+    for (float bearing : { 0.0f, 180.0f }) {
+        Camera cam = tiltedCamera();
+        cam.bearing = bearing;
+        BuildingStats stats;
         draw(outOfView, cam, plain(), &stats);
+        INFO("bearing " << bearing);
         CHECK(stats.drawn == 0);
     }
+    /* turned a quarter, the same building is to the north or the south of the centre, where the view is long */
+    Camera quarter = tiltedCamera();
+    quarter.bearing = 90;
+    BuildingStats stats;
+    draw(outOfView, quarter, plain(), &stats);
+    CHECK(stats.drawn == 1);
 }

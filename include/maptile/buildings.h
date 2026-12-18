@@ -4,6 +4,7 @@
  */
 #ifndef MAPTILE_BUILDINGS_H
 #define MAPTILE_BUILDINGS_H
+#include <cstdint>
 
 namespace MapTile {
 /*
@@ -42,6 +43,9 @@ struct BuildingStats {
     int drawn = 0;
     int walls = 0;
     int fills = 0;
+    /* Where the time went, microseconds, when the application gave a timestamp (timing.h): the tiles of the view, the scan of the
+     * buildings in them, and the walls and roofs; 0 without */
+    uint32_t tilesUs = 0, scanUs = 0, drawUs = 0;
 };
 } // namespace MapTile
 #endif // MAPTILE_BUILDINGS_H

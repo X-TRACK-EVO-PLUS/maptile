@@ -325,3 +325,20 @@ TEST_CASE("Buildings: buildings at about one distance share a fill")
         wallsMany += f.batch.ends.size();
     CHECK(wallsOne == wallsMany);
 }
+
+TEST_CASE("Buildings: a turned view still has the buildings that are in it, and not those that are out of it")
+{
+    const tb::Layer inView = buildings({ tb::polygon(square(2548, 2248, 200), { { 0, 0 } }) });
+    /* a tile unit is an eighth of a pixel: 3000 units from the centre is 375 pixels, out of a view of 240 x 320 */
+    const tb::Layer outOfView = buildings({ tb::polygon(square(3900, 3900, 150), { { 0, 0 } }) });
+    for (float bearing : { 0.0f, 35.0f, 90.0f, 180.0f, 270.0f }) {
+        Camera cam = tiltedCamera();
+        cam.bearing = bearing;
+        BuildingStats stats;
+        draw(inView, cam, plain(), &stats);
+        INFO("bearing " << bearing);
+        CHECK(stats.drawn == 1);
+        draw(outOfView, cam, plain(), &stats);
+        CHECK(stats.drawn == 0);
+    }
+}

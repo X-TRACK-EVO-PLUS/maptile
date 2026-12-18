@@ -3,6 +3,7 @@
  * Copyright (c) 2024 - 2026 HanfG, _VIFEXTech
  */
 #include "maptile/renderer.h"
+#include "maptile/timing.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -20,6 +21,8 @@ namespace {
     /* How far outside the view a building may be and still lean into it */
     constexpr float VIEW_PAD_PX = 80.0f;
     /* Where the light is, on the screen: up and to the left */
+    /* where a depth is too small to put a point on the screen, as a part of the distance of the eye */
+    constexpr float MIN_DEPTH_RATIO = 1e-3f;
     constexpr float LIGHT_X = -0.5f, LIGHT_Y = -0.866f;
 
     uint32_t mix(uint32_t a, uint32_t b, uint32_t c)
@@ -117,6 +120,19 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
     }
     base.a = ALPHA_OPAQUE;
 
+    const uint32_t t0 = timestampUs();
+    /* the same arithmetic as Tilt::project() with the sine and cosine of the pitch taken once: a building has tens of corners to put
+     * on the screen twice, and a library sine is the dearest thing in that on a device */
+    const float pitchRad = tilt.pitch * (float)DEG_TO_RAD;
+    const float sinP = std::sin(pitchRad), cosP = std::cos(pitchRad);
+    auto put = [&](Vec2 p, float z, Vec2& out) {
+        const float depth = tilt.eye - (p.y * sinP + z * cosP);
+        if (depth < tilt.eye * MIN_DEPTH_RATIO)
+            return false;
+        const float k = tilt.eye / depth;
+        out = { p.x * k, (p.y * cosP - z * sinP) * k };
+        return true;
+    };
     /* the tiles of the source that the view shows: at the last level of the source one is a part of a tile, drawn larger */
     const int level = displayLevel(cam.zoom);
     const int zs = std::min(level, _store->maxZoom());
@@ -156,6 +172,8 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         sources.push_back(std::move(s));
     }
     _buildingStats.tiles = (int)sources.size();
+    const uint32_t t1 = timestampUs();
+    _buildingStats.tilesUs = t1 - t0;
 
     /* the buildings that may be seen, the nearest ones first */
     const Matrix rot = Matrix::rotate(-cam.bearing);
@@ -166,11 +184,32 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         float depth;
     };
 
+    /*
+     * A tile holds thousands of buildings and the view a few hundred of them: the ones that are not on the ground that can matter
+     * (the width of the far edge, from the far limit to a margin under the near edge) are left out on the bounds of the feature
+     * alone, in the units of the tile, before any of them is moved or put on the screen.
+     */
+    const float widen = (tilt.eye - farY * sinP) / tilt.eye;
+    const float halfW = (std::max(cam.anchor.x, cam.viewW - cam.anchor.x) + VIEW_PAD_PX) * widen;
+    Vec2 nearEdge;
+    const float nearY = tilt.unproject({ 0, cam.viewH - cam.anchor.y + VIEW_PAD_PX }, nearEdge) ? nearEdge.y : 1e9f;
+    const Matrix unrot = rot.inverse();
+    const Vec2 region[4] = { unrot.apply({ -halfW, farY }), unrot.apply({ halfW, farY }), unrot.apply({ halfW, nearY }), unrot.apply({ -halfW, nearY }) };
+    float gx0 = region[0].x, gx1 = region[0].x, gy0 = region[0].y, gy1 = region[0].y;
+    for (int i = 1; i < 4; i++) {
+        gx0 = std::min(gx0, region[i].x);
+        gx1 = std::max(gx1, region[i].x);
+        gy0 = std::min(gy0, region[i].y);
+        gy1 = std::max(gy1, region[i].y);
+    }
     std::vector<Candidate> cands;
     for (size_t si = 0; si < sources.size(); si++) {
         const Source& s = sources[si];
+        const float ux0 = (gx0 - s.ux) / s.k, ux1 = (gx1 - s.ux) / s.k, uy0 = (gy0 - s.uy) / s.k, uy1 = (gy1 - s.uy) / s.k;
         for (size_t fi = 0; fi < s.layer->features.size(); fi++) {
             const MvtFeature& f = s.layer->features[fi];
+            if (f.maxX < ux0 || f.minX > ux1 || f.maxY < uy0 || f.minY > uy1)
+                continue;
             if (f.type != MvtFeature::POLYGON || f.partN == 0)
                 continue;
             const Vec2 c[4] = { rot.apply({ s.ux + f.minX * s.k, s.uy + f.minY * s.k }), rot.apply({ s.ux + f.maxX * s.k, s.uy + f.minY * s.k }),
@@ -186,19 +225,24 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
                 continue;
             const Vec2 mid { (x0 + x1) / 2, (y0 + y1) / 2 };
             Vec2 on;
-            if (!tilt.project(mid, on))
+            if (!put(mid, 0, on))
                 continue;
             const float sx = cam.anchor.x + on.x, sy = cam.anchor.y + on.y;
             if (sx < -VIEW_PAD_PX || sx > cam.viewW + VIEW_PAD_PX || sy < -VIEW_PAD_PX || sy > cam.viewH + VIEW_PAD_PX)
                 continue;
-            cands.push_back({ si, fi, tilt.depthAt(mid.y) });
+            cands.push_back({ si, fi, tilt.eye - mid.y * sinP });
         }
     }
     _buildingStats.candidates = (int)cands.size();
-    std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) { return a.depth < b.depth; });
-    if ((int)cands.size() > opt.maxBuildings)
+    auto nearer = [](const Candidate& a, const Candidate& b) { return a.depth < b.depth; };
+    if ((int)cands.size() > opt.maxBuildings) {
+        std::nth_element(cands.begin(), cands.begin() + opt.maxBuildings, cands.end(), nearer);
         cands.resize((size_t)opt.maxBuildings);
+    }
+    std::sort(cands.begin(), cands.end(), nearer);
 
+    const uint32_t t2 = timestampUs();
+    _buildingStats.scanUs = t2 - t1;
     const float metresPerPixel = (float)cam.metresPerPixel();
     const Vec2 eye = tilt.eyeOnGround();
     const Color roofColor { (uint8_t)(base.r + (255 - base.r) / 5), (uint8_t)(base.g + (255 - base.g) / 5), (uint8_t)(base.b + (255 - base.b) / 5) };
@@ -281,7 +325,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
             for (size_t i = 0; i < r.count && placed; i++) {
                 const Vec2 p = pts[r.from + i];
                 Vec2 g, t;
-                placed = tilt.project(p, g) && tilt.project(p, height, t);
+                placed = put(p, 0, g) && put(p, height, t);
                 groundPts[i] = { cam.anchor.x + g.x, cam.anchor.y + g.y };
                 topPts[i] = { cam.anchor.x + t.x, cam.anchor.y + t.y };
             }
@@ -319,6 +363,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
             flush();
     }
     flush();
+    _buildingStats.drawUs = timestampUs() - t2;
 }
 
 } // namespace MapTile

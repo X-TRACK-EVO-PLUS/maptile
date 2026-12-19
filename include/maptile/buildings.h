@@ -17,6 +17,9 @@ struct BuildingOptions {
     /* The ground further up the screen than this, in heights of the view, is not raised; 0: as far as the ground is drawn
      * (Camera::tiltFar), where the fog is over the place that a building comes in at */
     float farFrac = 0.0f;
+    /* Over this length under the far limit, in heights of the view, a building rises from the ground to its height as the camera comes
+     * nearer: where they come in and where the bound cuts, they are flat, and do not show coming and going. 0: at once. */
+    float growFrac = 0.35f;
     /* The nearest of the buildings in view that are drawn: a bound on the time of a frame. Where it cuts moves as the camera does,
      * and a building comes and goes there, so it is to be over the number that a view holds. */
     int maxBuildings = 250;

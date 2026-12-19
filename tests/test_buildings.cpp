@@ -398,3 +398,36 @@ TEST_CASE("Buildings: with no limit of their own, they go as far as the ground i
     draw(layer, cam, plain(), &stats);
     CHECK(stats.drawn == 1);
 }
+
+TEST_CASE("Buildings: one rises from the ground as it comes nearer than the far limit")
+{
+    /* the same building drawn with the far limit further and further away: its roof goes up to where it is with no rise */
+    const tb::Layer layer = buildings({ tb::polygon(square(1948, 1900, 200), { { 0, 0 } }) });
+    BuildingOptions noRise = plain();
+    noRise.growFrac = 0;
+    const float full = Fills::highest(draw(layer, tiltedCamera(), noRise).fills.back());
+    float last = 1e30f;
+    bool rose = false;
+    for (float far : { 0.15f, 0.25f, 0.4f, 0.8f }) {
+        BuildingOptions o = plain();
+        o.farFrac = far;
+        o.growFrac = 0.35f;
+        const Fills f = draw(layer, tiltedCamera(), o);
+        if (f.fills.empty())
+            continue;
+        const float top = Fills::highest(f.fills.back());
+        CHECK(top <= last + 0.01f);
+        CHECK(top >= full - 0.01f);
+        rose |= top < last - 0.5f && last < 1e29f;
+        last = top;
+    }
+    CHECK(rose);
+    CHECK(last == doctest::Approx(full).epsilon(1e-3).scale(1)); /* far enough from the limit, it is at its height */
+    /* right at the limit it is flat, so it is not drawn */
+    BuildingOptions atLimit = plain();
+    atLimit.farFrac = 0.1f;
+    atLimit.growFrac = 10.0f;
+    BuildingStats stats;
+    draw(layer, tiltedCamera(), atLimit, &stats);
+    CHECK(stats.drawn == 0);
+}

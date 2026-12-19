@@ -24,6 +24,8 @@ namespace {
     /* where a depth is too small to put a point on the screen, as a part of the distance of the eye */
     constexpr float MIN_DEPTH_RATIO = 1e-3f;
     constexpr float FLOAT_BIG = 1e30f;
+    /* a building that has risen less than this is flat, as the bitmap of its tile already shows it */
+    constexpr float MIN_GROW = 0.02f;
     constexpr float LIGHT_X = -0.5f, LIGHT_Y = -0.866f;
 
     uint32_t mix(uint32_t a, uint32_t b, uint32_t c)
@@ -165,10 +167,12 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
     /* the buildings that may be seen, the nearest ones first */
     const Matrix rot = Matrix::rotate(-cam.bearing);
     const float farY = -(opt.farFrac > 0 ? opt.farFrac : cam.tiltFar) * cam.viewH;
+    const float growLen = std::max(0.0f, opt.growFrac) * cam.viewH;
 
     struct Candidate {
         size_t source, feature;
         float depth;
+        float grow; /* of the height, 0 to 1 */
     };
 
     /*
@@ -217,7 +221,11 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
             const float sx = cam.anchor.x + on.x, sy = cam.anchor.y + on.y;
             if (sx < -VIEW_PAD_PX || sx > cam.viewW + VIEW_PAD_PX || sy < -VIEW_PAD_PX || sy > cam.viewH + VIEW_PAD_PX)
                 continue;
-            cands.push_back({ si, fi, tilt.eye - mid.y * sinP });
+            /* a building rises from the ground as it comes nearer than the far limit, so that it does not come into sight at once */
+            const float u = growLen > 0 ? std::min(1.0f, (mid.y - farY) / growLen) : 1.0f;
+            if (u <= MIN_GROW)
+                continue;
+            cands.push_back({ si, fi, tilt.eye - mid.y * sinP, u * u * (3 - 2 * u) });
         }
     }
     _buildingStats.candidates = (int)cands.size();
@@ -305,7 +313,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
             const float metresPerUnit = metresPerPixel * s.k;
             metres = syntheticHeight(mix((uint32_t)s.x, (uint32_t)s.y, (uint32_t)cands[ci].feature), unitsArea * metresPerUnit * metresPerUnit);
         }
-        const float height = metres / metresPerPixel * opt.heightScale;
+        const float height = metres / metresPerPixel * opt.heightScale * cands[ci].grow;
 
         bool placed = true;
         groundPts.resize(pts.size());

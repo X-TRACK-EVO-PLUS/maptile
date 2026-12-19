@@ -15,6 +15,25 @@ namespace {
      * labels of the screen it was made for, so the further the camera is from it the less is left on this one. */
     constexpr float FROZEN_REFRESH_PX = 250.0f;
     constexpr size_t MISSING_SINCE_MAX = 64;
+
+    bool isTiled(const lv_draw_buf_t* buf)
+    {
+#if MAPTILE_LVGL_TILED_BUFFERS
+        return lv_draw_buf_is_tiled(buf);
+#else
+        (void)buf;
+        return false;
+#endif
+    }
+
+    void markTiled(lv_draw_buf_t* buf)
+    {
+#if MAPTILE_LVGL_TILED_BUFFERS
+        lv_draw_buf_set_flag(buf, LV_IMAGE_FLAGS_TILED);
+#else
+        (void)buf;
+#endif
+    }
 }
 
 /* Microseconds as "ms.hh" for a printf of %u.%02u: the log does not take floats */
@@ -33,6 +52,8 @@ TileRaster::TileRaster(MapRenderer& renderer, const Style& style, const Options&
 TileRaster::~TileRaster()
 {
     releaseObjects();
+    if (_scratch)
+        lv_draw_buf_destroy(_scratch);
     for (Entry& e : _entries)
         if (e.buf)
             lv_draw_buf_destroy(e.buf);
@@ -102,16 +123,30 @@ bool TileRaster::renderTile(const MapRenderer::TileRef& t, LvglCanvas::FontResol
         }
     }
     const int size = (int)std::ceil(TILE_PIXELS) + 2 * _opt.bleed;
+    const bool tiled = MAPTILE_LVGL_TILED_BUFFERS && _opt.tiledBitmaps;
+    if (e->buf && isTiled(e->buf) != tiled) {
+        lv_draw_buf_destroy(e->buf);
+        e->buf = nullptr;
+    }
     if (!e->buf) {
         e->buf = lv_draw_buf_create(size, size, LV_COLOR_FORMAT_RGB565, 0);
         if (!e->buf)
             return false;
+        if (tiled)
+            markTiled(e->buf);
     }
+    if (tiled && !_scratch) {
+        _scratch = lv_draw_buf_create(size, size, LV_COLOR_FORMAT_RGB565, 0);
+        if (!_scratch)
+            return false;
+    }
+    /* the path rasteriser draws rows: into the bitmap of the slot, or into the scratch one that is then blitted into it */
+    lv_draw_buf_t* drawInto = tiled ? _scratch : e->buf;
     e->level = -1;
     lv_layer_t layer;
     lv_layer_init(&layer);
     const lv_area_t area = { 0, 0, size - 1, size - 1 };
-    layer.draw_buf = e->buf;
+    layer.draw_buf = drawInto;
     layer.color_format = LV_COLOR_FORMAT_RGB565;
     layer.buf_area = area;
     layer._clip_area = area;
@@ -135,6 +170,8 @@ bool TileRaster::renderTile(const MapRenderer::TileRef& t, LvglCanvas::FontResol
     }
     segEnd(tWait, &TileTiming::waitUs);
     g_tileTiming = nullptr;
+    if (tiled && !toTiled(e->buf))
+        return false;
     if (logging) {
         const uint32_t total = timestampUs() - t0Us;
         const uint32_t parts = tt.readUs + tt.gunzipUs + tt.decodeUs + tt.layersUs + tt.waitUs;
@@ -153,6 +190,29 @@ bool TileRaster::renderTile(const MapRenderer::TileRef& t, LvglCanvas::FontResol
     e->used = _frame;
     _placeDirty = true;
     _labelsDirty = true;
+    return true;
+}
+
+/* Blit the scratch bitmap of rows into `dst`, which is tiled: the GPU writes the layout, the CPU never reads either of them */
+bool TileRaster::toTiled(lv_draw_buf_t* dst)
+{
+    lv_layer_t out;
+    lv_layer_init(&out);
+    const lv_area_t area = { 0, 0, (int32_t)dst->header.w - 1, (int32_t)dst->header.h - 1 };
+    out.draw_buf = dst;
+    out.color_format = LV_COLOR_FORMAT_RGB565;
+    out.buf_area = area;
+    out._clip_area = area;
+    out.phy_clip_area = area;
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src = _scratch;
+    lv_draw_image(&out, &d, &area);
+    lv_display_t* disp = lv_display_get_default();
+    while (out.draw_task_head) {
+        lv_draw_dispatch_wait_for_request();
+        lv_draw_dispatch_layer(disp, &out);
+    }
     return true;
 }
 

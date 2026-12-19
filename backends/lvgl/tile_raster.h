@@ -34,6 +34,12 @@ public:
         int capacity = 24;
         int bleed = 2;
         bool pruneDecode = true;
+        /* The bitmaps are kept in the tiled layout of the GPU (4 x 4 pixels together) and not in rows: the GPU that puts a bitmap on a
+         * tilted map reads it along the lines of the screen, which are the columns of the bitmap when the map is turned a quarter, and
+         * on rows a column is a cache line for each pixel. A tile is drawn into a bitmap of rows, and a blit (the GPU can write tiled
+         * for a rectangle, not for a path) puts it into the one that is kept. Only with an LVGL that has tiled draw buffers
+         * (MAPTILE_LVGL_TILED_BUFFERS, lvgl_api_map.h); on another it is ignored. */
+        bool tiledBitmaps = false;
         bool renderWhileMoving = false; /* pump() draws the missing bitmaps while the camera moves too, at least one a call: a drive */
         bool labelsWhileMoving = true; /* the kept layout, drawn while the camera moves; false: no labels then */
     };
@@ -51,7 +57,13 @@ public:
     TileRaster(const TileRaster&) = delete;
     TileRaster& operator=(const TileRaster&) = delete;
 
-    void setOptions(const Options& o) { _opt = o; }
+    void setOptions(const Options& o)
+    {
+        /* what is in the slots is in the other layout */
+        if (o.tiledBitmaps != _opt.tiledBitmaps)
+            clear();
+        _opt = o;
+    }
 
     /* The camera moved, zoomed or turned */
     void touch()
@@ -154,6 +166,7 @@ private:
 
     /* What of the view is to be put on the screen, as blit()s, or as `_sink` collects them */
     void plan(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam);
+    bool toTiled(lv_draw_buf_t* dst);
     void blit(lv_layer_t* layer, const lv_area_t& coords, const Camera& cam, const MapRenderer::TileRef& t, const Entry& e);
 
     MapRenderer& _renderer;
@@ -164,6 +177,7 @@ private:
     uint32_t _lastMove = 0;
     uint32_t _missing = 0;
     std::vector<Placement>* _sink = nullptr; /* when set, blit() collects instead of drawing */
+    lv_draw_buf_t* _scratch = nullptr; /* a tile as it is drawn, in rows, before it is put into the tiled bitmap of its slot */
     std::vector<lv_obj_t*> _pool; /* the tile objects of placeTilted(), the first `_poolShown` of them in use */
     size_t _poolShown = 0;
     bool _labelsDirty = true; /* a tile, a label bitmap or the camera changed since the last layout of a tilted view */

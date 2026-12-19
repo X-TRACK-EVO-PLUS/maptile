@@ -31,12 +31,11 @@ struct BuildingOptions {
     /* 1: all walls are one colour; 2: the walls that face to the light are lighter, which costs one more fill for each building */
     int wallShades = 2;
     /*
-     * Buildings that are at about the same distance and go to one fill, of the walls and of the roofs: a fill is the dearest part
-     * of a building (on a device, a draw of its own), and a building is drawn over the ones behind it only as far as the group
-     * goes, where the walls of all of them come before the roofs of all of them; a building that overlaps one of the group on the
-     * screen starts a new one. 1: a building is a group.
+     * The most buildings that share one fill of walls and one of roofs: a fill is the dearest part of a building (on a device, a
+     * draw of its own). Buildings share one only where they do not overlap on the screen, so this is a bound on the size of a fill,
+     * not something that the picture depends on. 1: a fill each.
      */
-    int groupSize = 8;
+    int groupSize = 64;
     /* A footprint smaller than this on the screen is not raised, pixels */
     float minPixels = 3.0f;
     /* The plan of the zoom that the bitmaps of the tiles were decoded with, so that the tiles are found */

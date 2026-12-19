@@ -172,6 +172,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
     struct Candidate {
         size_t source, feature;
         float depth;
+        float y; /* of the middle of the footprint, in the flat view from the centre */
         float grow; /* of the height, 0 to 1 */
     };
 
@@ -221,19 +222,31 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
             const float sx = cam.anchor.x + on.x, sy = cam.anchor.y + on.y;
             if (sx < -VIEW_PAD_PX || sx > cam.viewW + VIEW_PAD_PX || sy < -VIEW_PAD_PX || sy > cam.viewH + VIEW_PAD_PX)
                 continue;
-            /* a building rises from the ground as it comes nearer than the far limit, so that it does not come into sight at once */
-            const float u = growLen > 0 ? std::min(1.0f, (mid.y - farY) / growLen) : 1.0f;
-            if (u <= MIN_GROW)
+            if (mid.y < farY)
                 continue;
-            cands.push_back({ si, fi, tilt.eye - mid.y * sinP, u * u * (3 - 2 * u) });
+            cands.push_back({ si, fi, tilt.eye - mid.y * sinP, mid.y, 0 });
         }
     }
     _buildingStats.candidates = (int)cands.size();
     auto nearer = [](const Candidate& a, const Candidate& b) { return a.depth < b.depth; };
+    /* where the buildings end: the far limit, or nearer where the bound cuts, which is the nearest of those left out */
+    float endY = farY;
     if ((int)cands.size() > opt.maxBuildings) {
         std::nth_element(cands.begin(), cands.begin() + opt.maxBuildings, cands.end(), nearer);
+        for (size_t i = (size_t)opt.maxBuildings; i < cands.size(); i++)
+            endY = std::max(endY, cands[i].y);
         cands.resize((size_t)opt.maxBuildings);
     }
+    /* a building rises from the ground as it comes nearer than where they end, so that none comes into sight or goes at once */
+    size_t kept = 0;
+    for (Candidate& c : cands) {
+        const float u = growLen > 0 ? std::min(1.0f, (c.y - endY) / growLen) : 1.0f;
+        if (u <= MIN_GROW)
+            continue;
+        c.grow = u * u * (3 - 2 * u);
+        cands[kept++] = c;
+    }
+    cands.resize(kept);
     std::sort(cands.begin(), cands.end(), nearer);
 
     const uint32_t t2 = timestampUs();
@@ -243,9 +256,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
     const Vec2 light = rot.apply({ LIGHT_X, LIGHT_Y });
     const Color roofColor { (uint8_t)(base.r + (255 - base.r) / 5), (uint8_t)(base.g + (255 - base.g) / 5), (uint8_t)(base.b + (255 - base.b) / 5) };
     const Color litWall = shade(base, 0.88f), darkWall = shade(base, opt.wallShades > 1 ? 0.68f : 0.88f);
-    PathBatch roof, lit, dark;
     std::vector<Vec2> groundPts, topPts; /* of all the rings of a building, back to back */
-    std::vector<Rect> groupBoxes;
 
     struct Ring {
         size_t from, count;
@@ -253,28 +264,20 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
 
     std::vector<Ring> rings;
     std::vector<Vec2> pts;
-    int inGroup = 0;
-    /* the walls of a group, then its roofs. A group holds only buildings that do not overlap on the screen, so that the order in it does
-     * not matter: one that would overlap one of the group starts the next */
-    auto flush = [&]() {
-        if (!dark.empty()) {
-            canvas.fill(dark, darkWall);
-            _buildingStats.fills++;
-        }
-        if (!lit.empty()) {
-            canvas.fill(lit, litWall);
-            _buildingStats.fills++;
-        }
-        if (!roof.empty()) {
-            canvas.fill(roof, roofColor);
-            _buildingStats.fills++;
-        }
-        roof.clear();
-        lit.clear();
-        dark.clear();
-        groupBoxes.clear();
-        inGroup = 0;
+
+    /*
+     * The buildings go into layers that are drawn one after the other, each as its walls and then its roofs. A layer holds buildings
+     * that do not overlap on the screen, so the order in it does not matter; a building goes into the first layer after the last one
+     * that holds a building it overlaps, which is farther. The farther of two that overlap is so always drawn first, and there are as
+     * many layers as buildings stand one behind the other, not as many as there are buildings.
+     */
+    struct Layer {
+        PathBatch roof, lit, dark;
+        std::vector<Rect> boxes;
     };
+
+    std::vector<Layer> layers;
+    const size_t perLayer = (size_t)std::max(1, opt.groupSize);
     /* the farthest first, so that a near building covers a far one */
     for (size_t ci = cands.size(); ci-- > 0;) {
         const Source& s = sources[cands[ci].source];
@@ -331,12 +334,22 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         }
         if (!placed)
             continue;
-        for (const Rect& other : groupBoxes) {
-            if (other.intersects(box)) {
-                flush();
+        size_t li = 0;
+        for (size_t l = layers.size(); l-- > 0;) {
+            bool hit = false;
+            for (const Rect& other : layers[l].boxes)
+                hit |= other.intersects(box);
+            if (hit) {
+                li = l + 1;
                 break;
             }
         }
+        while (li < layers.size() && layers[li].boxes.size() >= perLayer)
+            li++;
+        if (li == layers.size())
+            layers.emplace_back();
+        Layer& layer = layers[li];
+        PathBatch &roof = layer.roof, &lit = layer.lit, &dark = layer.dark;
         int walls = 0;
         for (const Ring& r : rings) {
             roof.begin();
@@ -359,13 +372,24 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
                 walls++;
             }
         }
-        groupBoxes.push_back(box);
+        layer.boxes.push_back(box);
         _buildingStats.walls += walls;
         _buildingStats.drawn++;
-        if (++inGroup >= std::max(1, opt.groupSize))
-            flush();
     }
-    flush();
+    for (const Layer& l : layers) {
+        if (!l.dark.empty()) {
+            canvas.fill(l.dark, darkWall);
+            _buildingStats.fills++;
+        }
+        if (!l.lit.empty()) {
+            canvas.fill(l.lit, litWall);
+            _buildingStats.fills++;
+        }
+        if (!l.roof.empty()) {
+            canvas.fill(l.roof, roofColor);
+            _buildingStats.fills++;
+        }
+    }
     _buildingStats.drawUs = timestampUs() - t2;
 }
 

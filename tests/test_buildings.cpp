@@ -269,9 +269,10 @@ TEST_CASE("Buildings: the far ones, and those that are over the bound, are left 
     draw(layer, tiltedCamera(), plain(), &stats);
     CHECK(stats.drawn == 2);
     CHECK(stats.candidates == 2);
-    /* the bound keeps the nearer, which is the one in the south */
+    /* the bound keeps the nearer, which is the one in the south (with no rise, which would lower it to where the bound cuts) */
     BuildingOptions one = plain();
     one.maxBuildings = 1;
+    one.growFrac = 0;
     const Fills kept = draw(layer, tiltedCamera(), one, &stats);
     CHECK(stats.drawn == 1);
     CHECK(stats.candidates == 2);
@@ -430,4 +431,43 @@ TEST_CASE("Buildings: one rises from the ground as it comes nearer than the far 
     BuildingStats stats;
     draw(layer, tiltedCamera(), atLimit, &stats);
     CHECK(stats.drawn == 0);
+}
+
+TEST_CASE("Buildings: where the bound cuts, the nearest that are kept are flat, and those nearer rise")
+{
+    /* five in a column, the nearest first: a bound of three keeps the three nearest, the third of which is where they end */
+    std::vector<tb::Feature> column;
+    for (int i = 0; i < 5; i++)
+        column.push_back(tb::polygon(square(1948, 2400 - i * 160, 100), { { 0, 0 } }));
+    const tb::Layer layer = buildings(column);
+    BuildingOptions bound = plain();
+    bound.maxBuildings = 3;
+    bound.growFrac = 0.15f;
+    BuildingStats stats;
+    draw(layer, tiltedCamera(), bound, &stats);
+    CHECK(stats.candidates == 5);
+    CHECK(stats.drawn >= 1);
+    CHECK(stats.drawn <= 3);
+    /* the nearest has its whole height: as high as with no bound */
+    BuildingOptions free = plain();
+    free.growFrac = 0.15f;
+    const Fills all = draw(buildings({ column[0] }), tiltedCamera(), free);
+    const Fills cut = draw(layer, tiltedCamera(), bound);
+    float lowestRoof = 1e30f;
+    for (const Fills::Fill& f : cut.fills)
+        lowestRoof = std::min(lowestRoof, Fills::highest(f));
+    CHECK(Fills::highest(all.fills.back()) >= lowestRoof - 0.01f);
+}
+
+TEST_CASE("Buildings: two columns that stand one behind the other take two layers, not four")
+{
+    std::vector<tb::Feature> f;
+    for (int x : { 1000, 3000 })
+        for (int y : { 2248, 2000 })
+            f.push_back(tb::polygon(square(x, y, 200), { { 0, 2 } }));
+    BuildingStats stats;
+    const Fills fills = draw(buildings(f), tiltedCamera(), plain(), &stats);
+    CHECK(stats.drawn == 4);
+    /* each layer has its walls in two shades (the columns are to either side of the eye) and a roof */
+    CHECK(fills.fills.size() == 6);
 }

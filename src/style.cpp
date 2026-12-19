@@ -14,6 +14,9 @@ namespace {
     /// A style file is a few KB; a size beyond this is not one, and is refused before the memory for it is asked
     /// The background of a style that does not say one: light grey
     const Color DEFAULT_BACKGROUND { 0xee, 0xee, 0xee, ALPHA_OPAQUE };
+    /// The sky of a dark style that does not say one
+    const Color NIGHT_ZENITH { 0x0b, 0x14, 0x24, ALPHA_OPAQUE };
+    const Color NIGHT_CLOUD { 0x2c, 0x34, 0x44, ALPHA_OPAQUE };
     const unsigned long MAX_STYLE_BYTES = 1024ul * 1024ul;
 }
 
@@ -212,6 +215,21 @@ bool Style::loadString(const char* text, size_t size)
     }
     if (!ld.colorRef(root.get("background"), "background", bg))
         return (_error = ld.err), false;
+    ColorRef zenith, horizon, cloud;
+    float cover = -1;
+    const Json* sky = root.get("sky");
+    if (sky) {
+        if (!sky->isObj())
+            return (_error = "style: sky must be an object"), false;
+        if (!ld.colorRef(sky->get("zenith"), "sky.zenith", zenith) || !ld.colorRef(sky->get("horizon"), "sky.horizon", horizon)
+            || !ld.colorRef(sky->get("cloud"), "sky.cloud", cloud))
+            return (_error = ld.err), false;
+        if (const Json* c = sky->get("cover")) {
+            if (!c->isNum() || c->n < 0 || c->n > 1)
+                return (_error = "style: sky.cover must be a number from 0 to 1"), false;
+            cover = (float)c->n;
+        }
+    }
 
     if (const Json* ls = root.get("layers")) {
         if (!ls->isArr())
@@ -305,11 +323,40 @@ bool Style::loadString(const char* text, size_t size)
     _name = name;
     _palette = std::move(palette);
     _background = bg;
+    _skyZenith = zenith;
+    _skyHorizon = horizon;
+    _skyCloud = cloud;
+    _hasZenith = sky && sky->get("zenith");
+    _hasHorizon = sky && sky->get("horizon");
+    _hasCloud = sky && sky->get("cloud");
+    _skyCover = cover;
     _layers = std::move(layers);
     _labels = std::move(labels);
     _error.clear();
     resolve();
     return true;
+}
+
+SkyStyle Style::sky() const
+{
+    SkyStyle s;
+    const Color bg = background();
+    /* a background darker than the middle grey is a night style */
+    const bool night = (int)bg.r * 299 + (int)bg.g * 587 + (int)bg.b * 114 < 128 * 1000;
+    if (night) {
+        s.zenith = NIGHT_ZENITH;
+        s.cloud = NIGHT_CLOUD;
+    }
+    s.horizon = bg;
+    if (_hasZenith)
+        s.zenith = _skyZenith.value;
+    if (_hasHorizon)
+        s.horizon = _skyHorizon.value;
+    if (_hasCloud)
+        s.cloud = _skyCloud.value;
+    if (_skyCover >= 0)
+        s.cover = _skyCover;
+    return s;
 }
 
 void Style::resolve(ColorRef& ref)
@@ -324,6 +371,9 @@ void Style::resolve(ColorRef& ref)
 void Style::resolve()
 {
     resolve(_background);
+    resolve(_skyZenith);
+    resolve(_skyHorizon);
+    resolve(_skyCloud);
     for (auto& l : _layers)
         resolve(l.color);
     for (auto& l : _labels) {

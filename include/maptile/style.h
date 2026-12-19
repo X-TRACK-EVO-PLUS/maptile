@@ -5,6 +5,7 @@
 #ifndef MAPTILE_STYLE_H
 #define MAPTILE_STYLE_H
 #include "maptile/canvas.h"
+#include "maptile/sky.h"
 #include <map>
 #include <string>
 #include <utility>
@@ -98,6 +99,11 @@ public:
 
     Color background() const { return _background.value; }
 
+    /* The sky of a tilted view: "sky": {"zenith", "horizon", "cloud", "cover"}, each one optional. The horizon is the background
+     * when the style does not say one, and the zenith and the clouds are those of a day sky, or of a night one over a dark
+     * background. */
+    SkyStyle sky() const;
+
     const std::vector<StyleLayer>& layers() const { return _layers; }
 
     const std::vector<StyleLabel>& labels() const { return _labels; }
@@ -119,6 +125,9 @@ private:
     std::string _name;
     std::string _error;
     ColorRef _background;
+    ColorRef _skyZenith, _skyHorizon, _skyCloud;
+    bool _hasZenith = false, _hasHorizon = false, _hasCloud = false;
+    float _skyCover = -1; /* less than 0: the default of SkyStyle */
     std::map<std::string, Color> _palette;
     std::vector<StyleLayer> _layers;
     std::vector<StyleLabel> _labels;

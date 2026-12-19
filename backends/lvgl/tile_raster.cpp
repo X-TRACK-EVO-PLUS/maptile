@@ -472,9 +472,10 @@ void TileRaster::drawFrozenLabels(lv_layer_t* layer, const lv_area_t& coords, co
 int TileRaster::pump(const Camera& cam, LvglCanvas::FontResolver fonts)
 {
     _stats.lastPumpTiles = _stats.lastPumpMs = _stats.lastPumpDecoded = _stats.lastPumpLabels = 0;
-    if (moving())
+    const bool still = !moving();
+    if (!still && !_opt.renderWhileMoving)
         return 0;
-    if (_missing == 0 && _labelCache.pending()) {
+    if (still && _missing == 0 && _labelCache.pending()) {
         const uint32_t t0 = lv_tick_get();
         _stats.lastPumpLabels = (uint32_t)_labelCache.build(_opt.budgetMs);
         _stats.lastPumpMs = lv_tick_elaps(t0);
@@ -495,6 +496,9 @@ int TileRaster::pump(const Camera& cam, LvglCanvas::FontResolver fonts)
     });
     std::vector<TileId> labelTiles;
     if (missing.empty()) {
+        /* the tiles that only the labels want are decoded when the camera rests: a decode is as long as a bitmap */
+        if (!still)
+            return 0;
         for (const TileId& id : _renderer.uncachedTiles(cam.groundView(), _opt.pruneDecode)) {
             bool tried = false;
             for (const TileId& o : _labelsTried)

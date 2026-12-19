@@ -34,6 +34,7 @@ public:
         int capacity = 24;
         int bleed = 2;
         bool pruneDecode = true;
+        bool renderWhileMoving = false; /* pump() draws the missing bitmaps while the camera moves too, at least one a call: a drive */
         bool labelsWhileMoving = true; /* the kept layout, drawn while the camera moves; false: no labels then */
     };
 

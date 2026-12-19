@@ -14,10 +14,12 @@ namespace MapTile {
 struct BuildingOptions {
     /* Below this zoom there are none, as the style's own layer of buildings */
     float minZoom = 14.5f;
-    /* The ground further up the screen than this, in heights of the view, is not raised: it is far, and the fog is over it */
-    float farFrac = 0.8f;
-    /* The nearest of the buildings in view that are drawn: each is a few fills, so that a bound on them is one on the frame */
-    int maxBuildings = 120;
+    /* The ground further up the screen than this, in heights of the view, is not raised; 0: as far as the ground is drawn
+     * (Camera::tiltFar), where the fog is over the place that a building comes in at */
+    float farFrac = 0.0f;
+    /* The nearest of the buildings in view that are drawn: a bound on the time of a frame. Where it cuts moves as the camera does,
+     * and a building comes and goes there, so it is to be over the number that a view holds. */
+    int maxBuildings = 250;
     /* Heights are multiplied by this: 1 is the height they have, in metres, on the ground of the map */
     float heightScale = 1.0f;
     /* A building with no height in its tile gets one from where it is and how big it is, the same on every frame. False: it is
@@ -28,7 +30,8 @@ struct BuildingOptions {
     /*
      * Buildings that are at about the same distance and go to one fill, of the walls and of the roofs: a fill is the dearest part
      * of a building (on a device, a draw of its own), and a building is drawn over the ones behind it only as far as the group
-     * goes, where the walls of all of them come before the roofs of all of them. 1: a building is a group.
+     * goes, where the walls of all of them come before the roofs of all of them; a building that overlaps one of the group on the
+     * screen starts a new one. 1: a building is a group.
      */
     int groupSize = 8;
     /* A footprint smaller than this on the screen is not raised, pixels */

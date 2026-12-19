@@ -361,3 +361,40 @@ TEST_CASE("Buildings: a turned view still has the buildings that are in it, and 
     draw(outOfView, quarter, plain(), &stats);
     CHECK(stats.drawn == 1);
 }
+
+TEST_CASE("Buildings: the light is on the map, so a wall keeps its shade when the map turns")
+{
+    /* the wall that is seen of a building south of the centre faces south, which is away from the light in the north-west */
+    const Fills south = draw(buildings({ tb::polygon(square(1948, 2248, 200), { { 0, 0 } }) }), tiltedCamera(), plain());
+    /* turned round, a building north of the centre is in front, and the wall that is seen faces north: to the light */
+    Camera turned = tiltedCamera();
+    turned.bearing = 180;
+    const Fills north = draw(buildings({ tb::polygon(square(1948, 1648, 200), { { 0, 0 } }) }), turned, plain());
+    REQUIRE(south.fills.size() == 2);
+    REQUIRE(north.fills.size() == 2);
+    /* both face the bottom of the screen, and the one in the light is the lighter */
+    CHECK(north.fills[0].color.r > south.fills[0].color.r);
+}
+
+TEST_CASE("Buildings: two that overlap on the screen are not in one group, the far one is drawn whole first")
+{
+    /* one behind the other, on the line of the eye: the near one covers the foot of the far one */
+    const tb::Layer layer = buildings({ tb::polygon(square(1948, 2248, 200), { { 0, 2 } }), tb::polygon(square(1948, 2000, 200), { { 0, 2 } }) });
+    const Fills f = draw(layer, tiltedCamera(), plain());
+    /* the wall and the roof of the far one, then those of the near one */
+    REQUIRE(f.fills.size() == 4);
+    CHECK(f.fills[1].batch.ends.size() == 1);
+    CHECK(Fills::lowest(f.fills[0]) < Fills::lowest(f.fills[2])); /* the far wall ends higher up the screen */
+}
+
+TEST_CASE("Buildings: with no limit of their own, they go as far as the ground is drawn")
+{
+    const tb::Layer layer = buildings({ tb::polygon(square(1948, 1500, 200), { { 0, 0 } }), tb::polygon(square(1948, 2248, 200), { { 0, 0 } }) });
+    Camera cam = tiltedCamera();
+    BuildingStats stats;
+    draw(layer, cam, plain(), &stats);
+    CHECK(stats.drawn == 2);
+    cam.tiltFar = 0.1f;
+    draw(layer, cam, plain(), &stats);
+    CHECK(stats.drawn == 1);
+}

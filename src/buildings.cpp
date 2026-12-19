@@ -20,9 +20,10 @@ namespace {
     constexpr float SYNTH_BASE_M = 6.0f, SYNTH_SPREAD_M = 36.0f;
     /* How far outside the view a building may be and still lean into it */
     constexpr float VIEW_PAD_PX = 80.0f;
-    /* Where the light is, on the screen: up and to the left */
+    /* Where the light comes from, on the map: the north-west, so that a wall keeps its shade when the map turns */
     /* where a depth is too small to put a point on the screen, as a part of the distance of the eye */
     constexpr float MIN_DEPTH_RATIO = 1e-3f;
+    constexpr float FLOAT_BIG = 1e30f;
     constexpr float LIGHT_X = -0.5f, LIGHT_Y = -0.866f;
 
     uint32_t mix(uint32_t a, uint32_t b, uint32_t c)
@@ -69,20 +70,6 @@ namespace {
     }
 
     Color shade(const Color& c, float k) { return { (uint8_t)std::min(255.0f, c.r * k), (uint8_t)std::min(255.0f, c.g * k), (uint8_t)std::min(255.0f, c.b * k), c.a }; }
-
-    /* What a batch held, to cut it back to when a building turns out not to be drawable half way */
-    struct Mark {
-        size_t pts, rings;
-    };
-
-    Mark markOf(const PathBatch& b) { return { b.pts.size(), b.ends.size() }; }
-
-    void cutBack(PathBatch& b, const Mark& m)
-    {
-        b.pts.resize(m.pts);
-        b.ends.resize(m.rings);
-        b.closed.resize(m.rings);
-    }
 
     /* A quad as a closed ring of the one winding, whichever way its corners were given */
     void addQuad(PathBatch& batch, Vec2 a, Vec2 b, Vec2 c, Vec2 d)
@@ -177,7 +164,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
 
     /* the buildings that may be seen, the nearest ones first */
     const Matrix rot = Matrix::rotate(-cam.bearing);
-    const float farY = -opt.farFrac * cam.viewH;
+    const float farY = -(opt.farFrac > 0 ? opt.farFrac : cam.tiltFar) * cam.viewH;
 
     struct Candidate {
         size_t source, feature;
@@ -245,10 +232,12 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
     _buildingStats.scanUs = t2 - t1;
     const float metresPerPixel = (float)cam.metresPerPixel();
     const Vec2 eye = tilt.eyeOnGround();
+    const Vec2 light = rot.apply({ LIGHT_X, LIGHT_Y });
     const Color roofColor { (uint8_t)(base.r + (255 - base.r) / 5), (uint8_t)(base.g + (255 - base.g) / 5), (uint8_t)(base.b + (255 - base.b) / 5) };
     const Color litWall = shade(base, 0.88f), darkWall = shade(base, opt.wallShades > 1 ? 0.68f : 0.88f);
     PathBatch roof, lit, dark;
-    std::vector<Vec2> groundPts, topPts;
+    std::vector<Vec2> groundPts, topPts; /* of all the rings of a building, back to back */
+    std::vector<Rect> groupBoxes;
 
     struct Ring {
         size_t from, count;
@@ -257,7 +246,8 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
     std::vector<Ring> rings;
     std::vector<Vec2> pts;
     int inGroup = 0;
-    /* the walls of a group, then its roofs, so that the roof of a building of the group is over the walls of the ones behind it */
+    /* the walls of a group, then its roofs. A group holds only buildings that do not overlap on the screen, so that the order in it does
+     * not matter: one that would overlap one of the group starts the next */
     auto flush = [&]() {
         if (!dark.empty()) {
             canvas.fill(dark, darkWall);
@@ -274,6 +264,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         roof.clear();
         lit.clear();
         dark.clear();
+        groupBoxes.clear();
         inGroup = 0;
     };
     /* the farthest first, so that a near building covers a far one */
@@ -316,28 +307,37 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         }
         const float height = metres / metresPerPixel * opt.heightScale;
 
-        const Mark roofMark = markOf(roof), litMark = markOf(lit), darkMark = markOf(dark);
         bool placed = true;
+        groundPts.resize(pts.size());
+        topPts.resize(pts.size());
+        Rect box { FLOAT_BIG, FLOAT_BIG, -FLOAT_BIG, -FLOAT_BIG };
+        for (size_t i = 0; i < pts.size() && placed; i++) {
+            Vec2 g, t;
+            placed = put(pts[i], 0, g) && put(pts[i], height, t);
+            groundPts[i] = { cam.anchor.x + g.x, cam.anchor.y + g.y };
+            topPts[i] = { cam.anchor.x + t.x, cam.anchor.y + t.y };
+            box.x0 = std::min(box.x0, std::min(groundPts[i].x, topPts[i].x));
+            box.y0 = std::min(box.y0, std::min(groundPts[i].y, topPts[i].y));
+            box.x1 = std::max(box.x1, std::max(groundPts[i].x, topPts[i].x));
+            box.y1 = std::max(box.y1, std::max(groundPts[i].y, topPts[i].y));
+        }
+        if (!placed)
+            continue;
+        for (const Rect& other : groupBoxes) {
+            if (other.intersects(box)) {
+                flush();
+                break;
+            }
+        }
         int walls = 0;
         for (const Ring& r : rings) {
-            groundPts.assign(r.count, Vec2());
-            topPts.assign(r.count, Vec2());
-            for (size_t i = 0; i < r.count && placed; i++) {
-                const Vec2 p = pts[r.from + i];
-                Vec2 g, t;
-                placed = put(p, 0, g) && put(p, height, t);
-                groundPts[i] = { cam.anchor.x + g.x, cam.anchor.y + g.y };
-                topPts[i] = { cam.anchor.x + t.x, cam.anchor.y + t.y };
-            }
-            if (!placed)
-                break;
             roof.begin();
-            for (const Vec2& t : topPts)
-                roof.add(t);
+            for (size_t i = 0; i < r.count; i++)
+                roof.add(topPts[r.from + i]);
             roof.end(true);
             for (size_t i = 0; i < r.count; i++) {
-                const size_t j = i + 1 < r.count ? i + 1 : 0;
-                const Vec2 a = pts[r.from + i], b = pts[r.from + j];
+                const size_t a0 = r.from + i, b0 = r.from + (i + 1 < r.count ? i + 1 : 0);
+                const Vec2 a = pts[a0], b = pts[b0];
                 /* the side of the solid, whatever the ring is: rings of the outline go clockwise and holes the other way */
                 const Vec2 n { b.y - a.y, -(b.x - a.x) };
                 const float len = std::hypot(n.x, n.y);
@@ -346,17 +346,12 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
                 const float seen = n.x * (eye.x - (a.x + b.x) / 2) + n.y * (eye.y - (a.y + b.y) / 2);
                 if (seen <= 0)
                     continue;
-                const bool toLight = (n.x * LIGHT_X + n.y * LIGHT_Y) / len > 0;
-                addQuad(toLight || opt.wallShades < 2 ? lit : dark, groundPts[i], groundPts[j], topPts[j], topPts[i]);
+                const bool toLight = (n.x * light.x + n.y * light.y) / len > 0;
+                addQuad(toLight || opt.wallShades < 2 ? lit : dark, groundPts[a0], groundPts[b0], topPts[b0], topPts[a0]);
                 walls++;
             }
         }
-        if (!placed) {
-            cutBack(roof, roofMark);
-            cutBack(lit, litMark);
-            cutBack(dark, darkMark);
-            continue;
-        }
+        groupBoxes.push_back(box);
         _buildingStats.walls += walls;
         _buildingStats.drawn++;
         if (++inGroup >= std::max(1, opt.groupSize))

@@ -471,3 +471,24 @@ TEST_CASE("Buildings: two columns that stand one behind the other take two layer
     /* each layer has its walls in two shades (the columns are to either side of the eye) and a roof */
     CHECK(fills.fills.size() == 6);
 }
+
+TEST_CASE("Buildings: corners closer than the tolerance are left out, and a building too low to see is flat")
+{
+    /* a square with a corner of its south side, the one that is seen, doubled a unit away (an eighth of a pixel) */
+    std::vector<XY> ring = square(2548, 2248, 200);
+    ring.insert(ring.begin() + 3, XY { 2747, 2448 });
+    BuildingStats plainSquare, doubled;
+    draw(buildings({ tb::polygon(square(2548, 2248, 200), { { 0, 0 } }) }), tiltedCamera(), plain(), &plainSquare);
+    draw(buildings({ tb::polygon(ring, { { 0, 0 } }) }), tiltedCamera(), plain(), &doubled);
+    CHECK(doubled.walls == plainSquare.walls);
+    BuildingOptions exact = plain();
+    exact.simplify = 0;
+    draw(buildings({ tb::polygon(ring, { { 0, 0 } }) }), tiltedCamera(), exact, &doubled);
+    CHECK(doubled.walls == plainSquare.walls + 1);
+    /* scaled down to nothing, it is not raised */
+    BuildingOptions low = plain();
+    low.heightScale = 0.01f;
+    BuildingStats stats;
+    draw(buildings({ tb::polygon(square(2548, 2248, 200), { { 0, 0 } }) }), tiltedCamera(), low, &stats);
+    CHECK(stats.drawn == 0);
+}

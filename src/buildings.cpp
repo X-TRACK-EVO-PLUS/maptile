@@ -26,6 +26,8 @@ namespace {
     constexpr float FLOAT_BIG = 1e30f;
     /* a building that has risen less than this is flat, as the bitmap of its tile already shows it */
     constexpr float MIN_GROW = 0.02f;
+    /* a building lower than this on the screen is flat, pixels */
+    constexpr float MIN_HEIGHT_PX = 1.0f;
     constexpr float LIGHT_X = -0.5f, LIGHT_Y = -0.866f;
 
     uint32_t mix(uint32_t a, uint32_t b, uint32_t c)
@@ -277,6 +279,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
     };
 
     std::vector<Layer> layers;
+    const float tolSq = opt.simplify * opt.simplify;
     const size_t perLayer = (size_t)std::max(1, opt.groupSize);
     /* the farthest first, so that a near building covers a far one */
     for (size_t ci = cands.size(); ci-- > 0;) {
@@ -294,13 +297,20 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
                 const MvtPoint& q = s.layer->points[i];
                 const MvtPoint& n = s.layer->points[i + 1 < e ? i + 1 : b];
                 twice += (float)q.x * (float)n.y - (float)n.x * (float)q.y;
-                pts.push_back(rot.apply({ s.ux + q.x * s.k, s.uy + q.y * s.k }));
+                const Vec2 corner = rot.apply({ s.ux + q.x * s.k, s.uy + q.y * s.k });
+                /* a corner nearer to the last than a pixel or so is not seen, and each is two more points of walls and roof */
+                if (pts.size() > from) {
+                    const float dx = corner.x - pts.back().x, dy = corner.y - pts.back().y;
+                    if (dx * dx + dy * dy < tolSq)
+                        continue;
+                }
+                pts.push_back(corner);
             }
             if (twice > 0)
                 unitsArea += twice / 2;
             size_t count = pts.size() - from;
-            /* a ring whose last point is the first does not need it twice */
-            if (count > 1 && pts[from].x == pts.back().x && pts[from].y == pts.back().y) {
+            /* a ring whose last point is the first, or next to it, does not need it twice */
+            if (count > 1 && (pts[from].x - pts.back().x) * (pts[from].x - pts.back().x) + (pts[from].y - pts.back().y) * (pts[from].y - pts.back().y) < tolSq) {
                 pts.pop_back();
                 count--;
             }
@@ -317,6 +327,8 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
             metres = syntheticHeight(mix((uint32_t)s.x, (uint32_t)s.y, (uint32_t)cands[ci].feature), unitsArea * metresPerUnit * metresPerUnit);
         }
         const float height = metres / metresPerPixel * opt.heightScale * cands[ci].grow;
+        if (height < MIN_HEIGHT_PX)
+            continue;
 
         bool placed = true;
         groundPts.resize(pts.size());

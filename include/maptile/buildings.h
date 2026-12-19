@@ -36,6 +36,8 @@ struct BuildingOptions {
      * not something that the picture depends on. 1: a fill each.
      */
     int groupSize = 64;
+    /* Corners of a footprint closer to the one before than this are left out, pixels of the flat view */
+    float simplify = 1.2f;
     /* A footprint smaller than this on the screen is not raised, pixels */
     float minPixels = 3.0f;
     /* The plan of the zoom that the bitmaps of the tiles were decoded with, so that the tiles are found */

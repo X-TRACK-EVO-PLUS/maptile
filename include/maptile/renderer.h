@@ -129,6 +129,14 @@ public:
 private:
     BuildingStats _buildingStats;
 
+    /* The layers of drawBuildings(), kept from one frame to the next so that their buffers are not grown from nothing on every one */
+    struct BuildingLayer {
+        PathBatch roof, lit, dark;
+        std::vector<Rect> boxes;
+    };
+
+    std::vector<BuildingLayer> _buildingLayers;
+
     struct FrameTile {
         int x, y;
         std::shared_ptr<const MvtTile> tile;

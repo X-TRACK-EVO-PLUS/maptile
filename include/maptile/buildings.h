@@ -51,8 +51,8 @@ struct BuildingStats {
     int walls = 0;
     int fills = 0;
     /* Where the time went, microseconds, when the application gave a timestamp (timing.h): the tiles of the view, the scan of the
-     * buildings in them, and the walls and roofs; 0 without */
-    uint32_t tilesUs = 0, scanUs = 0, drawUs = 0;
+     * buildings in them, the walls and roofs, and the fills of them into the canvas; 0 without */
+    uint32_t tilesUs = 0, scanUs = 0, drawUs = 0, fillUs = 0;
 };
 } // namespace MapTile
 #endif // MAPTILE_BUILDINGS_H

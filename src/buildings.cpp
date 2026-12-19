@@ -273,12 +273,14 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
      * that holds a building it overlaps, which is farther. The farther of two that overlap is so always drawn first, and there are as
      * many layers as buildings stand one behind the other, not as many as there are buildings.
      */
-    struct Layer {
-        PathBatch roof, lit, dark;
-        std::vector<Rect> boxes;
-    };
-
-    std::vector<Layer> layers;
+    std::vector<BuildingLayer>& layers = _buildingLayers;
+    size_t layersUsed = 0;
+    for (BuildingLayer& l : layers) {
+        l.roof.clear();
+        l.lit.clear();
+        l.dark.clear();
+        l.boxes.clear();
+    }
     const float tolSq = opt.simplify * opt.simplify;
     const size_t perLayer = (size_t)std::max(1, opt.groupSize);
     /* the farthest first, so that a near building covers a far one */
@@ -347,7 +349,7 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         if (!placed)
             continue;
         size_t li = 0;
-        for (size_t l = layers.size(); l-- > 0;) {
+        for (size_t l = layersUsed; l-- > 0;) {
             bool hit = false;
             for (const Rect& other : layers[l].boxes)
                 hit |= other.intersects(box);
@@ -356,11 +358,14 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
                 break;
             }
         }
-        while (li < layers.size() && layers[li].boxes.size() >= perLayer)
+        while (li < layersUsed && layers[li].boxes.size() >= perLayer)
             li++;
-        if (li == layers.size())
-            layers.emplace_back();
-        Layer& layer = layers[li];
+        if (li == layersUsed) {
+            if (layersUsed == layers.size())
+                layers.emplace_back();
+            layersUsed++;
+        }
+        BuildingLayer& layer = layers[li];
         PathBatch &roof = layer.roof, &lit = layer.lit, &dark = layer.dark;
         int walls = 0;
         for (const Ring& r : rings) {
@@ -373,13 +378,12 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
                 const Vec2 a = pts[a0], b = pts[b0];
                 /* the side of the solid, whatever the ring is: rings of the outline go clockwise and holes the other way */
                 const Vec2 n { b.y - a.y, -(b.x - a.x) };
-                const float len = std::hypot(n.x, n.y);
-                if (len <= 0)
+                if (n.x == 0 && n.y == 0)
                     continue;
                 const float seen = n.x * (eye.x - (a.x + b.x) / 2) + n.y * (eye.y - (a.y + b.y) / 2);
                 if (seen <= 0)
                     continue;
-                const bool toLight = (n.x * light.x + n.y * light.y) / len > 0;
+                const bool toLight = n.x * light.x + n.y * light.y > 0;
                 addQuad(toLight || opt.wallShades < 2 ? lit : dark, groundPts[a0], groundPts[b0], topPts[b0], topPts[a0]);
                 walls++;
             }
@@ -388,7 +392,9 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
         _buildingStats.walls += walls;
         _buildingStats.drawn++;
     }
-    for (const Layer& l : layers) {
+    const uint32_t t3 = timestampUs();
+    for (size_t li = 0; li < layersUsed; li++) {
+        const BuildingLayer& l = layers[li];
         if (!l.dark.empty()) {
             canvas.fill(l.dark, darkWall);
             _buildingStats.fills++;
@@ -402,7 +408,9 @@ void MapRenderer::drawBuildings(Canvas& canvas, const Camera& cam, const Buildin
             _buildingStats.fills++;
         }
     }
-    _buildingStats.drawUs = timestampUs() - t2;
+    const uint32_t t4 = timestampUs();
+    _buildingStats.drawUs = t3 - t2;
+    _buildingStats.fillUs = t4 - t3;
 }
 
 } // namespace MapTile

@@ -73,9 +73,11 @@ TEST_CASE("Sky: the last column goes on into the first, so that copies side by s
     }
     const double mean = (double)steps / (double)(w - 1);
     CHECK((double)seam <= mean * 2.5 + 1);
-    /* the bottom row is the haze: the clouds are gone into it */
-    for (int x = 0; x < w; x++)
+    /* the bottom row is the haze and the top row the zenith: the clouds come in and go out between, so that the strip has no edge */
+    for (int x = 0; x < w; x++) {
         CHECK(distance(px[(size_t)(h - 1) * w + x], style(0.6f).horizon) <= 6);
+        CHECK(px[(size_t)x] == style(0.6f).zenith);
+    }
 }
 
 TEST_CASE("Sky: a strip of no size is nothing")

@@ -20,6 +20,8 @@ namespace {
     constexpr float HAZE_TAN = 0.085f;
     /* How soft the edge of a cloud is, as a range of the noise */
     constexpr float EDGE_SOFTNESS = 0.32f;
+    /* The share of the strip from the top over which the clouds come in */
+    constexpr float TOP_FADE = 0.2f;
     constexpr float TWO_PI = 6.2831853f;
 
     float smooth(float t) { return t * t * (3 - 2 * t); }
@@ -67,8 +69,10 @@ void renderSky(int width, int height, const SkyStyle& style, uint32_t seed, std:
         const float r = 1.0f / tanE;
         /* the gradient of the clear sky: most of its change is near the horizon */
         const Color clear = mix(style.zenith, style.horizon, std::pow(v, 2.2f));
-        /* none at the bottom row, so that it is the colour of the fog that it meets */
-        const float haze = smooth(std::max(0.0f, std::min(1.0f, (tanE - TAN_BOTTOM) / (HAZE_TAN - TAN_BOTTOM))));
+        /* none at the bottom row, so that it is the colour of the fog that it meets, and none at the top row, which meets the zenith
+         * colour that a caller fills the rest of the sky with */
+        const float haze = smooth(std::max(0.0f, std::min(1.0f, (tanE - TAN_BOTTOM) / (HAZE_TAN - TAN_BOTTOM))))
+            * smooth(std::min(1.0f, v / TOP_FADE));
         for (int x = 0; x < width; x++) {
             const float px = r * cs[(size_t)x], py = r * sn[(size_t)x];
             float sum = 0, norm = 0, freq = CLOUD_FREQ, amp = 1, firstKeep = 0;

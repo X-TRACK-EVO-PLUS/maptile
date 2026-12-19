@@ -12,8 +12,10 @@ CONFIG (see tools/icons-osm-carto.json):
               "i8": the picture with its colour baked in (the colour of its category), 1 byte a pixel and a 1 KB palette
   min_zoom    first zoom at which the rules draw icons
   icon_size   the icon size as [[zoom, pixels], ...], as in the style
-  categories  [{"id", "source", "key", "color", "icons": {"<name>": "<svg path under --svg-dir>"}}]: the icons of one colour. A
-              feature gets the icon whose name is the value of `key`, so the names are the values of the tag
+  categories  [{"id", "source", "key", "color", "palette", "icons": {"<name>": "<svg path under --svg-dir>"}}]: the icons of one
+              colour. A feature gets the icon whose name is the value of `key`, so the names are the values of the tag. With
+              "palette" (a name of the style's palette) the rule's `icon_color` is "$<palette>", so that a theme recolours it;
+              without it the rule gets "color" as it is
   alias       {"<name>": "<name of an icon>"}: tag values that use the icon of another; the file of the icon is written again under
               the name of the alias, so that the device needs no table of names
 
@@ -91,7 +93,7 @@ def rule(cat, cfg):
         "min_zoom": cfg.get("min_zoom", 14),
     }
     if cfg.get("format", "a8") == "a8":
-        r["icon_color"] = cat["color"]
+        r["icon_color"] = "$" + cat["palette"] if cat.get("palette") else cat["color"]
     return r
 
 

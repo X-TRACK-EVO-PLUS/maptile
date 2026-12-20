@@ -34,6 +34,7 @@ import zipfile
 
 REGION_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 RNG_HEADER = 36
+RNG_HEADER_SHAPE = 40  # version 2: and the size of the shape section (4 bytes per edge, then the bends)
 PIDX_HEADER = 36
 ATTRIBUTION = "(c) OpenStreetMap contributors (ODbL)"
 # the box of the routing tiles and of the places may stick out of the tiles' box by this much (degrees)
@@ -127,7 +128,13 @@ def read_routing(path: str, problems: Problems):
             problems.add(f"routing: {os.path.relpath(f, path)} is not a routing tile")
             continue
         _, hs, n, e, b, w_, s_, e_, n_ = struct.unpack_from("<HHIIIiiii", data, 4)
-        if hs != RNG_HEADER or len(data) != hs + n * 12 + e * 12 + b * 16:
+        shape = 0
+        if hs == RNG_HEADER_SHAPE and len(data) >= hs:
+            shape = struct.unpack_from("<I", data, RNG_HEADER)[0]
+            if shape < e * 4:
+                problems.add(f"routing: {os.path.relpath(f, path)} has a shape section too small for its edges")
+                continue
+        if hs not in (RNG_HEADER, RNG_HEADER_SHAPE) or len(data) != hs + n * 12 + e * 12 + b * 16 + shape:
             problems.add(f"routing: {os.path.relpath(f, path)} has the wrong size for its header")
             continue
         nodes += n

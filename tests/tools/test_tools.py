@@ -31,6 +31,7 @@ MINI = os.path.join(DATA, "beijing-mini.mbtiles")
 sys.path.insert(0, TOOLS)
 
 import download_tiles  # noqa: E402
+import extract_routing  # noqa: E402
 import fetch_region  # noqa: E402
 import pack_region  # noqa: E402
 
@@ -618,6 +619,121 @@ class ExtractRouting(Tmp):
         self.assertGreaterEqual(info["nodes"], 5)
         self.assertGreater(info["edges"], 4)
 
+    @staticmethod
+    def read_tile(path):
+        """(header, nodes [(lon, lat, first)], edges [(target, dist, flags, elev, next)], refs or None, blob) of a .rng file."""
+        raw = open(path, "rb").read()
+        version, hs, n, e, b = struct.unpack_from("<HHIII", raw, 4)
+        nodes = [struct.unpack_from("<iiI", raw, hs + 12 * i) for i in range(n)]
+        at = hs + 12 * n
+        edges = [struct.unpack_from("<IHHhH", raw, at + 12 * k) for k in range(e)]
+        at += 12 * e + 16 * b
+        refs = blob = None
+        if hs >= 40:
+            size = struct.unpack_from("<I", raw, 36)[0]
+            refs = list(struct.unpack_from(f"<{e}I", raw, at))
+            blob = raw[at + 4 * e:at + size]
+            assert at + size == len(raw)
+        return {"version": version, "hs": hs}, nodes, edges, refs, blob
+    @staticmethod
+    def bends(nodes, edges, refs, blob, k, source):
+        """The points (lon, lat in 1e-7 degrees) that edge k, which leaves node `source`, passes between its two nodes."""
+        if refs[k] == 0xFFFFFFFF:
+            return []
+        at = refs[k] & 0x7FFFFFFF
+        reverse = bool(refs[k] & 0x80000000)
+        n = struct.unpack_from("<H", blob, at)[0]
+        lon, lat, _ = nodes[edges[k][0] if reverse else source]
+        out = []
+        for i in range(n):
+            dx, dy = struct.unpack_from("<hh", blob, at + 2 + 4 * i)
+            lon += dx * 10
+            lat += dy * 10
+            out.append((lon, lat))
+        return out[::-1] if reverse else out
+    def test_a_curved_road_keeps_its_bends_in_both_directions(self):
+        # a way of six nodes whose four middle ones are only bends; node 3 is on the line from 2 to 4 and is not worth keeping
+        src = self.path("bend.osm")
+        open(src, "w").write("""<?xml version="1.0"?>
+<osm version="0.6">
+  <node id="1" lat="39.9000" lon="116.3900"/>
+  <node id="2" lat="39.9000" lon="116.3950"/>
+  <node id="3" lat="39.9020" lon="116.3950"/>
+  <node id="4" lat="39.9040" lon="116.3950"/>
+  <node id="5" lat="39.9040" lon="116.4000"/>
+  <node id="6" lat="39.9050" lon="116.4000"/>
+  <way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="5"/><nd ref="6"/><tag k="highway" v="residential"/></way>
+</osm>
+""")
+        r, out = self.extract(src=src)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        path = os.path.join(out, "10", "843", "388.rng")
+        head, nodes, edges, refs, blob = self.read_tile(path)
+        self.assertEqual((head["version"], head["hs"]), (2, 40))
+        self.assertEqual(len(nodes), 2)  # the two ends of the way
+        self.assertEqual(len(edges), 2)
+        self.assertEqual(len(refs), 2)
+        # both directions share one block
+        self.assertEqual(refs[0] & 0x7FFFFFFF, refs[1] & 0x7FFFFFFF)
+        self.assertNotEqual(refs[0] & 0x80000000, refs[1] & 0x80000000)
+        first = [k for k in range(2) if edges[k][0] == 1][0]  # the edge that leaves the first node (it reaches the second)
+        forward = self.bends(nodes, edges, refs, blob, first, 0)
+        back = self.bends(nodes, edges, refs, blob, 1 - first, 1)
+        self.assertEqual(forward, back[::-1])
+        want = [(1163950000, 399000000), (1163950000, 399040000), (1164000000, 399040000)]
+        self.assertEqual(len(forward), 3)
+        for got, w in zip(forward, want):
+            self.assertLess(abs(got[0] - w[0]), 10, (got, w))
+            self.assertLess(abs(got[1] - w[1]), 10, (got, w))
+        self.assertNotIn((1163950000, 399020000), forward)
+        # the file's size is what its header says (pack_region.py check)
+        problems = pack_region.Problems()
+        pack_region.read_routing(out, problems)
+        self.assertEqual(list(problems), [])
+    def test_pack_region_checks_the_shape_section_of_a_tile(self):
+        r, out = self.extract()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        files = [os.path.join(d, f) for d, _, fs in os.walk(out) for f in fs]
+        raw = open(files[0], "rb").read()
+        for what, data in (("a size too small", raw[:36] + struct.pack("<I", 0) + raw[40:]), ("cut short", raw[:-2])):
+            open(files[0], "wb").write(data)
+            problems = pack_region.Problems()
+            pack_region.read_routing(out, problems)
+            self.assertEqual(len(list(problems)), 1, what)
+        open(files[0], "wb").write(raw)
+        problems = pack_region.Problems()
+        self.assertIsNotNone(pack_region.read_routing(out, problems))
+        self.assertEqual(list(problems), [])
+    def test_no_shape_writes_version_1(self):
+        r, out = self.extract("--no-shape")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for d, _, fs in os.walk(out):
+            for f in fs:
+                head, *_rest = self.read_tile(os.path.join(d, f))
+                self.assertEqual((head["version"], head["hs"]), (1, 36))
+    def test_a_step_longer_than_a_block_can_say_is_split(self):
+        # 0.05 degrees (5 km) between two points of a road is 50000 units: more than 32767 in one step
+        steps = extract_routing.shape_steps((1160000000, 399000000), [(39.9, 116.05)])
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(sum(dx for dx, _ in steps), 50000)
+        self.assertTrue(all(abs(dx) <= 32767 for dx, _ in steps))
+    def test_the_rounding_of_the_steps_does_not_add_up(self):
+        points = [(39.9 + i * 1.234567e-5, 116.4 + i * 2.345678e-5) for i in range(1, 200)]
+        steps = extract_routing.shape_steps((1164000000, 399000000), points)
+        lon = lat = 0
+        for (dx, dy), (plat, plon) in zip(steps, points):
+            lon += dx * 10
+            lat += dy * 10
+            self.assertLess(abs(lon - (round(plon * 1e7) - 1164000000)), 6)
+            self.assertLess(abs(lat - (round(plat * 1e7) - 399000000)), 6)
+    def test_simplify_drops_what_is_within_the_tolerance(self):
+        line = [(39.9, 116.4), (39.9000001, 116.4010), (39.9, 116.4020)]  # 1 cm off the line
+        self.assertEqual(extract_routing.simplify(line), [line[0], line[2]])
+        bent = [(39.9, 116.4), (39.9010, 116.4010), (39.9, 116.4020)]  # 110 m off
+        self.assertEqual(extract_routing.simplify(bent), bent)
+        self.assertEqual(extract_routing.simplify(bent[:2]), bent[:2])
+        same = [(39.9, 116.4), (39.9, 116.4), (39.9, 116.4)]  # a way that comes back to where it began
+        self.assertEqual(extract_routing.simplify(same), [same[0], same[2]])
     def test_the_same_input_gives_the_same_bytes(self):
         _, a = self.extract()
         first = {os.path.relpath(os.path.join(d, f), a): open(os.path.join(d, f), "rb").read() for d, _, fs in os.walk(a) for f in fs}
@@ -667,14 +783,41 @@ class ExtractRouting(Tmp):
         path = os.path.join(out, "10", "843", "388.rng")
         raw = open(path, "rb").read()
         nodes, edges = struct.unpack_from("<II", raw, 8)
-        has_out = [struct.unpack_from("<iiI", raw, 36 + 12 * i)[2] != 0xFFFFFFFF for i in range(nodes)]
+        hs = struct.unpack_from("<H", raw, 6)[0]
+        has_out = [struct.unpack_from("<iiI", raw, hs + 12 * i)[2] != 0xFFFFFFFF for i in range(nodes)]
         has_in = [False] * nodes
         for k in range(edges):
-            has_in[struct.unpack_from("<I", raw, 36 + 12 * nodes + 12 * k)[0]] = True
+            has_in[struct.unpack_from("<I", raw, hs + 12 * nodes + 12 * k)[0]] = True
         self.assertTrue(all(has_out) and all(has_in), (has_out, has_in))
         full = self.tiles(self.extract("--min-component", "0")[1])
         self.assertLess(nodes, full["nodes"])  # junction 5, the end of the oneway street, is gone
 
+    @unittest.skipUnless(HAVE_OSMIUM, "needs pyosmium")
+    def test_two_extracts_that_share_a_road_give_what_one_that_has_it_all_gives(self):
+        import osmium
+        nodes = ((1, 39.900, 116.390), (2, 39.900, 116.395), (3, 39.900, 116.400), (4, 39.905, 116.400), (5, 39.910, 116.400))
+        ways = ((10, [1, 2, 3], {"highway": "residential"}), (11, [3, 4], {"highway": "residential"}), (12, [4, 5], {"highway": "residential"}))
+        def pbf(name, nids, wids):
+            path = self.path(name)
+            w = osmium.SimpleWriter(path)
+            for nid, lat, lon in nodes:
+                if nid in nids:
+                    w.add_node(osmium.osm.mutable.Node(id=nid, location=(lon, lat)))
+            for wid, refs, tags in ways:
+                if wid in wids:
+                    w.add_way(osmium.osm.mutable.Way(id=wid, nodes=refs, tags=tags))
+            w.close()
+            return path
+        both = pbf("both.osm.pbf", {1, 2, 3, 4, 5}, {10, 11, 12})
+        west = pbf("west.osm.pbf", {1, 2, 3, 4}, {10, 11})  # the road 11 is in both of them, in a way that is whole in each
+        east = pbf("east.osm.pbf", {3, 4, 5}, {11, 12})
+        one, two = self.path("one"), self.path("two")
+        run(os.path.join(TOOLS, "extract_routing.py"), both, one, "--zoom", "10", "--min-component", "0")
+        run(os.path.join(TOOLS, "extract_routing.py"), west, east, two, "--zoom", "10", "--min-component", "0")
+        read = lambda root: {os.path.relpath(os.path.join(d, f), root): open(os.path.join(d, f), "rb").read() for d, _, fs in os.walk(root) for f in fs}
+        self.assertEqual(read(two), read(one))
+        r = run(os.path.join(TOOLS, "extract_routing.py"), west, expect=None)
+        self.assertNotEqual(r.returncode, 0)  # an output directory is needed
     def test_a_network_that_only_a_motorway_leads_to_is_dropped(self):
         # a bicycle cannot use the motorway, so the three junctions beyond it cannot be reached by bicycle
         extra = '''  <node id="40" lat="39.9100" lon="116.4100"/>
@@ -746,7 +889,8 @@ class ExtractRouting(Tmp):
             out_a, out_b = self.path("a"), self.path("b")
             for d in (out_a, out_b, out_b + ".work"):
                 shutil.rmtree(d, ignore_errors=True)
-            a = run(os.path.join(TOOLS, "extract_routing.py"), pbf, out_a, "--zoom", "10", *extra, expect=None)
+            # the large extractor does not write the bends of the roads (version 1)
+            a = run(os.path.join(TOOLS, "extract_routing.py"), pbf, out_a, "--zoom", "10", "--no-shape", *extra, expect=None)
             b = run(os.path.join(TOOLS, "extract_routing_large.py"), pbf, out_b, "--zoom", "10", *extra, expect=None)
             self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
             self.assertEqual(b.returncode, 0, b.stdout + b.stderr)

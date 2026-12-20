@@ -7,7 +7,9 @@ extract_routing.py for inputs that do not fit in memory: a country, or the whole
 
 It makes the same .rng tiles as extract_routing.py (same roads, same junctions, same files, give or
 take a metre in an edge length), but keeps its intermediate results on disk and in numpy arrays, so
-it needs a few GB of memory and some tens of GB of disk, not tens of GB of memory. It needs
+it needs a few GB of memory and some tens of GB of disk, not tens of GB of memory.
+The tiles it writes are version 1: the roads between junctions are straight lines (extract_routing.py --no-shape gives the same
+files; without that option it also writes the bends of the roads). It needs
 pyosmium and numpy; the island pruning needs scipy.
 
 The stages, each of which leaves its result in --work and is skipped when it is already there

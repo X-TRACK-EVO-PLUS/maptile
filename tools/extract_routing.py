@@ -2,11 +2,14 @@
 """
 Extract the cycling routing network from OpenStreetMap data and write the .rng tiles the router reads.
 
-    extract_routing.py <input.osm | input.osm.pbf> <output_dir> [--zoom 10] [--bbox W,S,E,N]
+    extract_routing.py <input.osm | input.osm.pbf>... <output_dir> [--zoom 10] [--bbox W,S,E,N]
 
 The input is OSM XML or a PBF extract (a PBF needs pyosmium: pip install osmium). --bbox keeps
 only the roads inside a box; a road that leaves it is cut where it does. The output is
-<output_dir>/<zoom>/<x>/<y>.rng, and the output of the same input is always the same bytes.
+<output_dir>/<zoom>/<x>/<y>.rng (more than one input is for a box that crosses the border of the extracts: a road that is in two of them is
+taken once), and the output of the same input is always the same bytes.
+A tile (version 2) also keeps the bends of every road between two junctions, so that a route follows the road and not the chord
+between its junctions; --no-shape writes version 1 tiles without them.
 """
 
 import argparse
@@ -74,6 +77,40 @@ def haversine_m(lat1, lon1, lat2, lon2):
     return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+SHAPE_TOLERANCE_M = 1.5  # a bend that deviates less than this from the line between its neighbours is dropped
+def simplify(points, tolerance=SHAPE_TOLERANCE_M):
+    """Douglas-Peucker on a list of (lat, lon); the first and the last point are kept. Returns the points that stay."""
+    n = len(points)
+    if n <= 2:
+        return list(points)
+    lat0 = points[0][0]
+    kx = math.cos(math.radians(lat0)) * 111320.0
+    ky = 110574.0
+    xy = [(lon * kx, lat * ky) for lat, lon in points]
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        a, b = stack.pop()
+        ax, ay = xy[a]
+        bx, by = xy[b]
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        far, far_d = -1, tolerance
+        for i in range(a + 1, b):
+            px, py = xy[i]
+            if length2 == 0.0:
+                d = math.hypot(px - ax, py - ay)
+            else:
+                t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length2))
+                d = math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+            if d > far_d:
+                far, far_d = i, d
+        if far >= 0:
+            keep[far] = True
+            stack.append((a, far))
+            stack.append((far, b))
+    return [p for p, k in zip(points, keep) if k]
 # --- OSM Parsing ---
 
 def parse_osm(filepath):
@@ -182,6 +219,7 @@ def parse_pbf(filepath, bbox=None):
                 rec = _way_record(dict((t.k, t.v) for t in w.tags), [r for r, _, _ in run])
                 if rec is None:
                     continue
+                rec["osm_id"] = w.id
                 for ref, lat, lon in run:
                     nodes[ref] = (lat, lon)
                 ways.append(rec)
@@ -249,15 +287,18 @@ def build_graph(nodes, ways):
                 flags = _make_flags(way)
 
                 # Forward edge
-                edges.append((wnodes[seg_start], wnodes[i], dist_m, flags))
+                # The bends between the two junctions, from the first to the last (the junctions themselves are not in it)
+                inner = tuple(simplify([nodes[wnodes[j]] for j in range(seg_start, i + 1)])[1:-1])
+                back = inner[::-1]
+                edges.append((wnodes[seg_start], wnodes[i], dist_m, flags, inner))
 
                 # Reverse edge (if not oneway)
                 if not way["oneway"]:
-                    edges.append((wnodes[i], wnodes[seg_start], dist_m, flags))
+                    edges.append((wnodes[i], wnodes[seg_start], dist_m, flags, back))
                 elif way["reverse"]:
                     # oneway=-1: reverse direction only
                     edges.pop()  # remove forward
-                    edges.append((wnodes[i], wnodes[seg_start], dist_m, flags))
+                    edges.append((wnodes[i], wnodes[seg_start], dist_m, flags, back))
 
                 seg_start = i
 
@@ -289,8 +330,8 @@ def strong_components(nodes, edges):
     """The strongly connected components of the directed graph: {node: component number}, the number of components.
     Iterative Tarjan, so a long road does not hit the recursion limit."""
     adj = defaultdict(list)
-    for a, b, _, _ in edges:
-        adj[a].append(b)
+    for edge in edges:
+        adj[edge[0]].append(edge[1])
     index, low, comp = {}, {}, {}
     on_stack, stack = set(), []
     counter = 0
@@ -368,16 +409,16 @@ def split_into_tiles(graph_nodes, edges, zoom):
     for nid, tile in node_tile.items():
         tile_nodes[tile].add(nid)
 
-    for src, dst, dist, flags in edges:
+    for src, dst, dist, flags, shape in edges:
         src_tile = node_tile.get(src)
         dst_tile = node_tile.get(dst)
         if src_tile is None or dst_tile is None:
             continue
         if src_tile == dst_tile:
-            tile_edges[src_tile].append((src, dst, dist, flags))
+            tile_edges[src_tile].append((src, dst, dist, flags, shape))
         else:
             # Cross-tile edge: add to source tile as border
-            tile_edges[src_tile].append((src, dst, dist, flags))
+            tile_edges[src_tile].append((src, dst, dist, flags, shape))
             tile_nodes[src_tile].add(dst)  # need dst node coords in src tile too
             border_edges.append((src_tile, dst_tile, src, dst, dist, flags))
 
@@ -388,30 +429,91 @@ def split_into_tiles(graph_nodes, edges, zoom):
 # --- .rng Binary Output ---
 
 RNG_MAGIC = b"RNG1"
-RNG_VERSION = 1
+RNG_VERSION = 1  # no road shape
+RNG_VERSION_SHAPE = 2
 RNG_HEADER_SIZE = 36  # 4 + 2+2 + 4+4+4 + 4+4+4+4
+RNG_HEADER_SIZE_SHAPE = 40  # and the size of the shape section
+RNG_NO_SHAPE = 0xFFFFFFFF
+RNG_SHAPE_REVERSED = 0x80000000
+SHAPE_UNIT = 10  # a step of a shape is this many units of 1e-7 degree (1e-6 degree, about 0.1 m)
+SHAPE_STEP_MAX = 32767
+SHAPE_POINTS_MAX = 0xFFFF
+def e7(degrees):
+    """A coordinate as the tile writes it, for a node."""
+    return int(degrees * 1e7)
+def shape_steps(start, points):
+    """The steps from `start` (lon, lat in 1e-7 degrees) through the points ((lat, lon) in degrees), each in SHAPE_UNIT and
+    from where the one before ended, so that the rounding does not add up. A point further than a step can say is reached in
+    several. None when there are too many to count."""
+    lon, lat = start
+    steps = []
+    for plat, plon in points:
+        tlon, tlat = round(plon * 1e7), round(plat * 1e7)
+        dlon = round((tlon - lon) / SHAPE_UNIT)
+        dlat = round((tlat - lat) / SHAPE_UNIT)
+        parts = max(1, -(-max(abs(dlon), abs(dlat)) // SHAPE_STEP_MAX))
+        done_lon = done_lat = 0
+        for k in range(1, parts + 1):
+            want_lon, want_lat = round(dlon * k / parts), round(dlat * k / parts)
+            steps.append((want_lon - done_lon, want_lat - done_lat))
+            done_lon, done_lat = want_lon, want_lat
+        lon += dlon * SHAPE_UNIT
+        lat += dlat * SHAPE_UNIT
+        if len(steps) > SHAPE_POINTS_MAX:
+            return None
+    return steps
+def shape_section(edge_shapes, graph_nodes):
+    """The shape section of a tile: a reference per edge, then the blocks. `edge_shapes` is, per edge of the table, (source node,
+    target node, the points from the source to the target). The two directions of a road share a block, which starts at the
+    node that sorts first (then the points are in the order of that direction); the reference of the other has the bit
+    RNG_SHAPE_REVERSED. A road with no bend has no block."""
+    refs = []
+    blob = bytearray()
+    seen = {}
+    for src, dst, points in edge_shapes:
+        if not points:
+            refs.append(RNG_NO_SHAPE)
+            continue
+        fwd = (src, points)
+        rev = (dst, tuple(reversed(points)))
+        reversed_edge = rev < fwd
+        start, pts = rev if reversed_edge else fwd
+        lat, lon = graph_nodes[start]
+        steps = shape_steps((e7(lon), e7(lat)), pts)
+        if steps is None:
+            refs.append(RNG_NO_SHAPE)
+            continue
+        block = struct.pack("<H", len(steps)) + b"".join(struct.pack("<hh", dx, dy) for dx, dy in steps)
+        at = seen.get(block)
+        if at is None:
+            at = seen[block] = len(blob)
+            blob += block
+        refs.append(at | (RNG_SHAPE_REVERSED if reversed_edge else 0))
+    return refs, bytes(blob)
 
 
 def write_rng(filepath, graph_nodes, tile_node_ids, tile_edge_list,
-              border_list, node_tile_map, tile_xy):
-    """Write a single .rng file for one tile."""
+              border_list, node_tile_map, tile_xy, shape=True):
+    """Write a single .rng file for one tile (version 2, with the bends of the roads; version 1 without)."""
     # Build local node index
     local_nodes = sorted(tile_node_ids)
     node_to_local = {nid: i for i, nid in enumerate(local_nodes)}
 
     # Build adjacency: for each local node, list of edges
     adj = defaultdict(list)
-    for src, dst, dist, flags in tile_edge_list:
+    for src, dst, dist, flags, bends in tile_edge_list:
         if src in node_to_local and dst in node_to_local:
-            adj[node_to_local[src]].append((node_to_local[dst], dist, flags))
+            adj[node_to_local[src]].append((node_to_local[dst], dist, flags, (src, dst, bends)))
 
     # Build edge table with next_edge linked list
     edge_table = []  # (target, dist, flags, elev_gain, next_edge_offset)
     node_first_edge = [0xFFFFFFFF] * len(local_nodes)
+    edge_shapes = []  # per edge of the table: (source node, target node, the bends between them)
 
     for local_id in range(len(local_nodes)):
         edges_for_node = adj.get(local_id, [])
-        for i, (target, dist, flags) in enumerate(edges_for_node):
+        for i, (target, dist, flags, bends) in enumerate(edges_for_node):
+            edge_shapes.append(bends)
             edge_idx = len(edge_table)
             if node_first_edge[local_id] == 0xFFFFFFFF:
                 node_first_edge[local_id] = edge_idx
@@ -466,14 +568,19 @@ def write_rng(filepath, graph_nodes, tile_node_ids, tile_edge_list,
     edge_count = len(edge_table)
     border_count = len(border_entries)
 
+    if shape:
+        refs, blob = shape_section(edge_shapes, graph_nodes)
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
 
     with open(filepath, "wb") as f:
         # Header (32 bytes)
         f.write(RNG_MAGIC)
-        f.write(struct.pack("<HH", RNG_VERSION, RNG_HEADER_SIZE))
+        f.write(struct.pack("<HH", RNG_VERSION_SHAPE if shape else RNG_VERSION,
+                            RNG_HEADER_SIZE_SHAPE if shape else RNG_HEADER_SIZE))
         f.write(struct.pack("<III", node_count, edge_count, border_count))
         f.write(struct.pack("<iiii", min_lon, min_lat, max_lon, max_lat))
+        if shape:
+            f.write(struct.pack("<I", len(refs) * 4 + len(blob)))
 
         # Node table (12 bytes each)
         for i, nid in enumerate(local_nodes):
@@ -499,26 +606,45 @@ def write_rng(filepath, graph_nodes, tile_node_ids, tile_edge_list,
                                 tx, ty,
                                 remote_lon & 0xFFFFFFFF))
             f.write(struct.pack("<i", remote_lat))
+        if shape:
+            f.write(struct.pack(f"<{len(refs)}I", *refs))
+            f.write(blob)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Extract the cycling routing network from OSM XML or a PBF extract")
-    parser.add_argument("input", help="Input OSM XML (.osm) or PBF (.osm.pbf) file")
-    parser.add_argument("output_dir", help="Output directory for .rng files")
+    parser.add_argument("paths", nargs="+", metavar="input... output_dir",
+                        help="Input OSM XML (.osm) or PBF (.osm.pbf) files, then the output directory for the .rng files")
     parser.add_argument("--zoom", type=int, default=10, help="Tile zoom level (default: 10)")
     parser.add_argument("--bbox", help="west,south,east,north: keep only the roads inside")
     parser.add_argument("--min-component", type=int, default=500,
                         help="drop the parts of the network smaller than this many junctions that are cut off from the rest (default 500; 0 keeps all)")
+    parser.add_argument("--no-shape", action="store_true",
+                        help="write version 1 tiles: the roads between junctions are straight lines (smaller files)")
     args = parser.parse_args()
     bbox = tuple(float(v) for v in args.bbox.split(",")) if args.bbox else None
     if bbox is not None and (len(bbox) != 4 or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]):
         sys.exit("--bbox is west,south,east,north")
 
-    if args.input.endswith(".pbf"):
-        nodes, ways = parse_pbf(args.input, bbox)
-    else:
-        nodes, ways = parse_osm(args.input)
-        nodes, ways = _clip_ways(nodes, ways, bbox)
+    if len(args.paths) < 2:
+        sys.exit("give an input and an output directory")
+    *inputs, args.output_dir = args.paths
+    nodes, ways = {}, []
+    seen = set()
+    for path in inputs:
+        if path.endswith(".pbf"):
+            more_nodes, more_ways = parse_pbf(path, bbox)
+        else:
+            more_nodes, more_ways = parse_osm(path)
+            more_nodes, more_ways = _clip_ways(more_nodes, more_ways, bbox)
+        nodes.update(more_nodes)
+        for way in more_ways:
+            key = (way.get("osm_id"), tuple(way["nodes"]))
+            if way.get("osm_id") is not None and len(inputs) > 1:
+                if key in seen:
+                    continue
+                seen.add(key)
+            ways.append(way)
     if not ways:
         sys.exit("no roads found in the input")
     graph_nodes, edges = build_graph(nodes, ways)
@@ -542,7 +668,7 @@ def main():
         borders = borders_by_tile.get((tx, ty), [])
         filepath = os.path.join(args.output_dir, str(args.zoom), str(tx), f"{ty}.rng")
         write_rng(filepath, graph_nodes, node_ids, edge_list,
-                  borders, node_tile, (tx, ty))
+                  borders, node_tile, (tx, ty), shape=not args.no_shape)
 
         if os.path.exists(filepath):
             size = os.path.getsize(filepath)

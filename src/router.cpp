@@ -531,8 +531,10 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
     }
     std::reverse(pathKeys.begin(), pathKeys.end());
 
-    // Convert to lon/lat
-    for (const auto& k : pathKeys) {
+    // Convert to lon/lat, with the bends of the road between two nodes of a tile
+    std::vector<RngShapePoint> shape;
+    for (size_t i = 0; i < pathKeys.size(); i++) {
+        const NodeKey& k = pathKeys[i];
         TileLoadStatus load;
         TileBlock* block = _graph->getTile(k.tileX, k.tileY, &load);
         if (!block) {
@@ -540,14 +542,39 @@ RouteResult Router::findRoute(const RoutePoint& from, const RoutePoint& to)
                 result.found = false;
                 result.distance_m = 0;
                 result.path.clear();
+                result.onNode.clear();
                 result.status = RouteStatus::TileUnavailable;
                 return result;
             }
             continue;
         }
+        if (i > 0 && !block->shapeRef.empty() && pathKeys[i - 1].tileX == k.tileX && pathKeys[i - 1].tileY == k.tileY) {
+            // the edge the search took: the cheapest from the node before to this one (the first of equals)
+            const uint32_t from = pathKeys[i - 1].local;
+            uint32_t best = UINT32_MAX;
+            float bestCost = std::numeric_limits<float>::infinity();
+            for (uint32_t e = block->nodes[from].firstEdge; e != RNG_NO_EDGE && e < (uint32_t)block->edges.size();) {
+                const RngEdge& edge = block->edges[e];
+                const float c = edgeCost(edge);
+                if (edge.target == k.local && c < bestCost) {
+                    bestCost = c;
+                    best = e;
+                }
+                if (edge.nextEdge == RNG_LAST_EDGE)
+                    break;
+                e += edge.nextEdge;
+            }
+            shape.clear();
+            if (best != UINT32_MAX && block->edgeShape(best, from, shape)) {
+                for (const RngShapePoint& p : shape) {
+                    result.path.push_back({ p.lon * RNG_UNIT_DEGREES, p.lat * RNG_UNIT_DEGREES });
+                    result.onNode.push_back(0);
+                }
+            }
+        }
         const RngNode& n = block->nodes[k.local];
         result.path.push_back({ n.lon * RNG_UNIT_DEGREES, n.lat * RNG_UNIT_DEGREES });
+        result.onNode.push_back(1);
     }
-
     return result;
 }

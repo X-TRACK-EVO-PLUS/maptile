@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 /* Routing tiles (.rng) written by hand: a road network of a few nodes, whose roads and whose faults are known */
@@ -32,6 +33,9 @@ struct Tile {
     std::vector<RngNode> nodes;
     std::vector<RngEdge> edges;
     std::vector<RngBorderNode> borders;
+    /* Version 2: where the shape of each edge is (RNG_NO_SHAPE: straight), and the blocks; both empty = a version 1 file */
+    std::vector<uint32_t> shapeRef;
+    std::vector<uint8_t> shapeBlob;
 
     /* A node at degrees; its first edge is the index in `edges` */
     int node(double lon, double lat, uint32_t firstEdge)
@@ -48,6 +52,30 @@ struct Tile {
         edges.push_back({ target, metres, flags, elevGain, next });
     }
 
+    /* A block of shape points, steps in units of RNG_SHAPE_UNIT from the node it starts at; returns its offset */
+    uint32_t block(const std::vector<std::pair<int16_t, int16_t>>& steps)
+    {
+        const uint32_t at = (uint32_t)shapeBlob.size();
+        const uint16_t n = (uint16_t)steps.size();
+        shapeBlob.push_back((uint8_t)(n & 0xFF));
+        shapeBlob.push_back((uint8_t)(n >> 8));
+        for (const auto& st : steps) {
+            for (int16_t v : { st.first, st.second }) {
+                shapeBlob.push_back((uint8_t)(v & 0xFF));
+                shapeBlob.push_back((uint8_t)((uint16_t)v >> 8));
+            }
+        }
+        return at;
+    }
+
+    /* The shape of the edge `index` is the block at `ref` (see RNG_SHAPE_REVERSED) */
+    void shape(size_t index, uint32_t ref)
+    {
+        if (shapeRef.size() < edges.size())
+            shapeRef.resize(edges.size(), RNG_NO_SHAPE);
+        shapeRef.at(index) = ref;
+    }
+
     /* The node `local` of this tile leads to the tile (x, y), where the node nearest to (lon, lat) is the other end */
     void border(uint32_t local, int x, int y, double lon, double lat)
     {
@@ -61,8 +89,9 @@ inline std::vector<uint8_t> bytes(const Tile& t)
     RngHeader h;
     std::memset(&h, 0, sizeof h);
     std::memcpy(h.magic, "RNG1", 4);
-    h.version = 1;
-    h.headerSize = sizeof(RngHeader);
+    const bool v2 = !t.shapeRef.empty() || !t.shapeBlob.empty();
+    h.version = v2 ? 2 : 1;
+    h.headerSize = v2 ? RNG_HEADER_SIZE_V2 : sizeof(RngHeader);
     h.nodeCount = (uint32_t)t.nodes.size();
     h.edgeCount = (uint32_t)t.edges.size();
     h.borderCount = (uint32_t)t.borders.size();
@@ -70,8 +99,12 @@ inline std::vector<uint8_t> bytes(const Tile& t)
     h.bboxMinLat = 300000000;
     h.bboxMaxLon = 1300000000;
     h.bboxMaxLat = 500000000;
-    std::vector<uint8_t> out(sizeof h);
+    std::vector<uint8_t> out(h.headerSize);
     std::memcpy(out.data(), &h, sizeof h);
+    if (v2) {
+        const uint32_t shapeBytes = (uint32_t)(t.edges.size() * 4 + t.shapeBlob.size());
+        std::memcpy(out.data() + sizeof h, &shapeBytes, 4);
+    }
     auto append = [&](const void* p, size_t n) {
         const uint8_t* b = static_cast<const uint8_t*>(p);
         out.insert(out.end(), b, b + n);
@@ -79,6 +112,12 @@ inline std::vector<uint8_t> bytes(const Tile& t)
     append(t.nodes.data(), t.nodes.size() * sizeof(RngNode));
     append(t.edges.data(), t.edges.size() * sizeof(RngEdge));
     append(t.borders.data(), t.borders.size() * sizeof(RngBorderNode));
+    if (v2) {
+        std::vector<uint32_t> refs = t.shapeRef;
+        refs.resize(t.edges.size(), RNG_NO_SHAPE);
+        append(refs.data(), refs.size() * 4);
+        append(t.shapeBlob.data(), t.shapeBlob.size());
+    }
     return out;
 }
 

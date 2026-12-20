@@ -4,6 +4,7 @@
 #include "maptile/routing_graph.h"
 #include "maptile/camera.h"
 #include "maptile/log.h"
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -134,9 +135,17 @@ TileBlock* RoutingGraph::loadTile(int tileX, int tileY, TileLoadStatus& status)
         return nullptr;
     }
     // The counts are the file's word: do not allocate for them before the file has that many bytes
+    uint32_t shapeBytes = 0;
+    if (hdr.headerSize >= RNG_HEADER_SIZE_V2) {
+        if (fseek(f, sizeof(RngHeader), SEEK_SET) != 0 || fread(&shapeBytes, sizeof shapeBytes, 1, f) != 1) {
+            shortRead("header");
+            return nullptr;
+        }
+    }
     const uint64_t need = (uint64_t)hdr.headerSize + (uint64_t)hdr.nodeCount * sizeof(RngNode)
-        + (uint64_t)hdr.edgeCount * sizeof(RngEdge) + (uint64_t)hdr.borderCount * sizeof(RngBorderNode);
-    if (hdr.headerSize < sizeof(RngHeader) || need > (uint64_t)size) {
+        + (uint64_t)hdr.edgeCount * sizeof(RngEdge) + (uint64_t)hdr.borderCount * sizeof(RngBorderNode) + shapeBytes;
+    if (hdr.headerSize < sizeof(RngHeader) || need > (uint64_t)size
+        || (shapeBytes != 0 && shapeBytes < (uint64_t)hdr.edgeCount * sizeof(uint32_t))) {
         status = TileLoadStatus::Corrupt;
         MAPTILE_LOGE("routing tile %s: the header wants %llu bytes, the file has %ld", path, (unsigned long long)need, size);
         return nullptr;
@@ -173,8 +182,21 @@ TileBlock* RoutingGraph::loadTile(int tileX, int tileY, TileLoadStatus& status)
         shortRead("borders");
         return nullptr;
     }
+    if (shapeBytes != 0) {
+        block->shapeRef.resize(hdr.edgeCount);
+        if (hdr.edgeCount > 0 && fread(block->shapeRef.data(), sizeof(uint32_t), hdr.edgeCount, f) != hdr.edgeCount) {
+            shortRead("shape");
+            return nullptr;
+        }
+        const size_t blobBytes = shapeBytes - (size_t)hdr.edgeCount * sizeof(uint32_t);
+        block->shapeBlob.resize(blobBytes);
+        if (blobBytes > 0 && fread(block->shapeBlob.data(), 1, blobBytes, f) != blobBytes) {
+            shortRead("shape");
+            return nullptr;
+        }
+    }
     block->bytes = block->nodes.size() * sizeof(RngNode) + block->edges.size() * sizeof(RngEdge)
-        + block->borders.size() * sizeof(RngBorderNode);
+        + block->borders.size() * sizeof(RngBorderNode) + block->shapeRef.size() * sizeof(uint32_t) + block->shapeBlob.size();
     evictIfNeeded(block->bytes);
     TileKey key = { tileX, tileY };
     _bytes += block->bytes;
@@ -197,6 +219,38 @@ void RoutingGraph::evictIfNeeded(size_t incoming)
         delete oldest->second;
         _cache.erase(oldest);
     }
+}
+
+bool TileBlock::edgeShape(uint32_t edgeIdx, uint32_t fromNode, std::vector<RngShapePoint>& out) const
+{
+    if (edgeIdx >= shapeRef.size() || edgeIdx >= edges.size() || fromNode >= nodes.size())
+        return false;
+    const uint32_t ref = shapeRef[edgeIdx];
+    if (ref == RNG_NO_SHAPE)
+        return true;
+    const bool reversed = (ref & RNG_SHAPE_REVERSED) != 0;
+    const size_t at = ref & ~RNG_SHAPE_REVERSED;
+    if (at + 2 > shapeBlob.size())
+        return false;
+    const uint32_t target = edges[edgeIdx].target;
+    if (target >= nodes.size())
+        return false;
+    // the block starts at the node the first direction of the road leaves from
+    const RngNode& origin = reversed ? nodes[target] : nodes[fromNode];
+    const unsigned n = shapeBlob[at] | (shapeBlob[at + 1] << 8);
+    if (at + 2 + (size_t)n * 4 > shapeBlob.size())
+        return false;
+    const size_t first = out.size();
+    int32_t lon = origin.lon, lat = origin.lat;
+    for (unsigned i = 0; i < n; i++) {
+        const uint8_t* p = &shapeBlob[at + 2 + (size_t)i * 4];
+        lon += (int16_t)(p[0] | (p[1] << 8)) * RNG_SHAPE_UNIT;
+        lat += (int16_t)(p[2] | (p[3] << 8)) * RNG_SHAPE_UNIT;
+        out.push_back({ lon, lat });
+    }
+    if (reversed)
+        std::reverse(out.begin() + first, out.end());
+    return true;
 }
 
 static bool hasRideableEdge(const TileBlock* block, uint32_t node)

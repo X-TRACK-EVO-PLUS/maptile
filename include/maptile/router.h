@@ -31,6 +31,9 @@ enum class RouteStatus {
 
 struct RouteResult {
     std::vector<RoutePoint> path;
+    /// Parallel to path: 1 for a node of the road graph (a junction or the end of a way), 0 for a point of the shape
+    /// of the road between two nodes (a bend). Without shape in the data every point is a node.
+    std::vector<uint8_t> onNode;
     uint32_t distance_m; // total distance in meters
     int32_t elevationGain; // total elevation gain in meters (not added up yet: it is 0; the climb is in the cost of the edges)
     bool found;

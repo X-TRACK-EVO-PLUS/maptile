@@ -107,6 +107,25 @@ inline int edgeBicycleAccess(uint16_t flags) { return (flags >> EDGE_BICYCLE_SHI
 /* The router will not use an edge of a motorway or one that bicycles may not enter (see edgeCost() in router.cpp) */
 inline bool edgeIsRideable(uint16_t flags) { return edgeBicycleAccess(flags) != RNG_BICYCLE_NO && edgeRoadClass(flags) != RNG_ROAD_MOTORWAY; }
 
+/* Road shape (version 2 files). The header of a version 2 file is 40 bytes: the 36 of RngHeader and a uint32 shapeBytes.
+ * After the border table comes the shape section, shapeBytes long: uint32 ref[edgeCount], then the blob.
+ * ref is RNG_NO_SHAPE for an edge that is a straight line, else bit 31 = the edge runs against its block and the low
+ * 31 bits are a byte offset into the blob. A block is uint16 n, then n times (int16 dLon, int16 dLat) in units of
+ * RNG_SHAPE_UNIT (1e-6 degree), each added to the position before it, the first to the node the block starts at.
+ * The two directions of a road share one block, which starts at the node the first of them leaves from. */
+static const uint32_t RNG_NO_SHAPE = UINT32_MAX;
+static const uint32_t RNG_SHAPE_REVERSED = 0x80000000u;
+/// A step of a shape block, in units of a coordinate (RNG_COORD_SCALE)
+static const int32_t RNG_SHAPE_UNIT = 10;
+/// Version 2 header: RngHeader and the size of the shape section
+static const uint16_t RNG_HEADER_SIZE_V2 = sizeof(RngHeader) + 4;
+
+/// A point of a shape, in units of RNG_COORD_SCALE
+struct RngShapePoint {
+    int32_t lon;
+    int32_t lat;
+};
+
 /**
  * A loaded tile block.
  */
@@ -118,6 +137,12 @@ struct TileBlock {
     int tileX, tileY;
     uint32_t lruAge; // for LRU eviction
     size_t bytes = 0; // memory the tables take, for the cache limit
+    std::vector<uint32_t> shapeRef; // per edge (see RNG_NO_SHAPE); empty in a file without shape
+    std::vector<uint8_t> shapeBlob;
+    /** The points a road takes between the node it leaves (fromNode) and the node edge `edgeIdx` reaches, in that
+     *  order and without either end, appended to `out`. Nothing is added for a straight edge. False when the shape is
+     *  not readable (it is not appended then): the caller falls back on the straight line. */
+    bool edgeShape(uint32_t edgeIdx, uint32_t fromNode, std::vector<RngShapePoint>& out) const;
 };
 
 /**
